@@ -7,4 +7,4 @@ command_timeout = 1000
 min_time = 2000
 
 [kubernetes]
-disabled = false
+disabled = true

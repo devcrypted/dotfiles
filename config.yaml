@@ -243,6 +243,7 @@ aliases:
   g: git
   v: nvim
   vim: nvim
+  cd: z # zoxide: `cd` takes paths as usual and jumps to frecent dirs by name
   projects: cd ~/projects
 
 env:

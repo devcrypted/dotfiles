@@ -6,3 +6,5 @@
 .direnv/
 .venv/
 __pycache__/
+
+**/.claude/settings.local.json

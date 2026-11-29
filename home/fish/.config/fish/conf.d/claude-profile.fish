@@ -68,17 +68,17 @@ function _cprof_use
     echo $n >$CLAUDE_PROFILES_HOME/current
     set -gx CLAUDE_CONFIG_DIR $dir
     echo "Active Claude profile: $n ($dir)"
-    set -l info (_cprof_info $dir)
-    test -n "$info"; and echo "  $info"
+    _cprof_show ">" $n $dir
 end
 
-# Email plus the 5-hour and weekly usage Claude Code last cached for this profile.
-# The numbers only refresh while that profile is in use, so the age is shown and
-# a window whose reset time has passed counts as 0%.
+# Prints "<email><TAB><usage bars>". Usage is fetched live; if that fails the
+# numbers Claude Code last cached are shown with their age (a window whose reset
+# time has passed counts as 0%). Bars go green,
+# yellow, red at 60% and 85%. NO_COLOR turns colours off.
 function _cprof_info
     # fish has no heredocs and this is single-quoted: no ' or backslash inside.
     python3 -I -c '
-import json, sys, time
+import json, os, sys, time, urllib.request
 from datetime import datetime
 
 try:
@@ -89,46 +89,89 @@ email = (d.get("oauthAccount") or {}).get("emailAddress") or "?"
 cache = d.get("cachedUsageUtilization") or {}
 u = cache.get("utilization") or {}
 now = time.time()
+fetched = cache.get("fetchedAtMs", 0) / 1000
+note = ""
+
+# Ask the usage API with the profile own token (read only; nothing is written).
+# An expired token or no network keeps the cached numbers.
+try:
+    cred = json.load(open(os.path.join(os.path.dirname(sys.argv[1]), ".credentials.json")))["claudeAiOauth"]
+    if cred["expiresAt"] / 1000 <= now:
+        note = "token expired, use this profile once to refresh"
+    else:
+        req = urllib.request.Request(
+            "https://api.anthropic.com/api/oauth/usage",
+            headers={"Authorization": "Bearer " + cred["accessToken"], "anthropic-beta": "oauth-2025-04-20"},
+        )
+        u = json.load(urllib.request.urlopen(req, timeout=4))
+        fetched = now
+except (OSError, ValueError, KeyError):
+    note = note or "offline, showing cached"
+esc = chr(27) + "["
+use_color = "NO_COLOR" not in os.environ
+
+def paint(code, text):
+    return esc + code + "m" + text + esc + "0m" if use_color else text
+
+def span(minutes):
+    if minutes >= 1440:
+        return "%dd%dh" % (minutes // 1440, minutes % 1440 // 60)
+    return "%dh%02dm" % (minutes // 60, minutes % 60)
 
 def window(name, key):
     w = u.get(key)
     if not w:
-        return name + " ?"
+        return paint("2", name + " " + "?" * 10 + "   ?")
     reset = datetime.fromisoformat(w["resets_at"]).timestamp()
-    if reset <= now:
-        return name + " 0%"
-    left = int((reset - now) // 60)
-    if left >= 1440:
-        when = "%dd%dh" % (left // 1440, left % 1440 // 60)
-    else:
-        when = "%dh%02dm" % (left // 60, left % 60)
-    return "%s %.0f%% (resets in %s)" % (name, w["utilization"], when)
+    pct = 0 if reset <= now else min(100, max(0, round(w["utilization"])))
+    color = "32" if pct < 60 else "33" if pct < 85 else "31"
+    filled = round(pct / 10)
+    bar = paint(color, chr(0x2588) * filled) + paint("2", chr(0x2591) * (10 - filled))
+    reset_txt = "reset" if reset <= now else "resets " + span(int((reset - now) // 60))
+    return "%s %s %s %s" % (paint("1", name), bar, paint("1;" + color, "%3d%%" % pct), paint("2", reset_txt))
 
-line = email
+usage = ""
 if u:
-    age = int((now - cache["fetchedAtMs"] / 1000) // 60)
-    if age >= 1440:
+    age = int((now - fetched) // 60)
+    if age < 1:
+        ago = ""
+    elif age >= 1440:
         ago = "%dd" % (age // 1440)
     elif age >= 60:
         ago = "%dh" % (age // 60)
     else:
         ago = "%dm" % age
-    line += "  " + window("5h", "five_hour") + "  " + window("7d", "seven_day")
-    line += "  [as of " + ago + " ago]"
-print(line)
+    stamp = note or ("live" if not ago else "cached " + ago + " ago")
+    usage = window("5h", "five_hour") + "   " + window("7d", "seven_day") + "   " + paint("2", stamp)
+print(email + chr(9) + usage)
 ' $argv[1]/.claude.json 2>/dev/null
+end
+
+# One profile: header line (email, login state) and an indented usage line.
+function _cprof_show
+    set -l mark $argv[1]
+    set -l n $argv[2]
+    set -l dir $argv[3]
+    set -l bold (set_color --bold)
+    set -l dim (set_color brblack)
+    set -l off (set_color normal)
+    if not _cprof_logged_in $dir
+        printf '%s %s  %snot logged in%s  %s%s%s\n' $mark $n $dim $off $dim $dir $off
+        return
+    end
+    set -l parts (string split \t -- (_cprof_info $dir))
+    set -l head $bold$parts[1]$off
+    test "$mark" = "*"; and set head (set_color --bold green)$parts[1]$off
+    printf '%s %s  %s\n' $mark $n $head
+    test -n "$parts[2]"; and printf '      %s\n' $parts[2]
 end
 
 function _cprof_status
     set -l cur (_cprof_current)
     for i in (seq 1 $CLAUDE_PROFILE_COUNT)
-        set -l dir (_cprof_dir $i)
-        set -l state "not logged in"
-        _cprof_logged_in $dir; and set state "logged in"
         set -l mark " "
         test "$i" = "$cur"; and set mark "*"
-        printf '%s %s  %-14s %s\n' $mark $i $state $dir
-        _cprof_logged_in $dir; and set -l info (_cprof_info $dir); and test -n "$info"; and echo "      $info"
+        _cprof_show $mark $i (_cprof_dir $i)
     end
     if set -q CLAUDE_CONFIG_DIR
         echo "(* = active in new shells; this shell uses: $CLAUDE_CONFIG_DIR)"

@@ -2,7 +2,7 @@
 onboarding = false
 
 [theme]
-name = "catppuccin"
+name = "tokyo-night"
 
 auto_switch = false
 [[keys.command]]
@@ -18,3 +18,6 @@ enabled = true
 
 [ui.toast]
 delivery = "system"
+
+[ui]
+status_indicators = "symbols"

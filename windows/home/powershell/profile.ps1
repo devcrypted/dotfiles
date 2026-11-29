@@ -39,4 +39,7 @@ if (Get-Module -ListAvailable PSReadLine) {
 # --- Prompt, smarter cd, fuzzy finder ----------------------------------------------
 if (Test-Command starship) { Invoke-Expression (& starship init powershell | Out-String) }
 if (Test-Command zoxide) { Invoke-Expression (& zoxide init powershell | Out-String) }
+if (Get-Command z -ErrorAction SilentlyContinue) {
+Set-Alias cd z -Option AllScope -Force
+}
 if (Test-Command fzf) { $env:FZF_DEFAULT_OPTS = '--height 40% --layout=reverse --border' }

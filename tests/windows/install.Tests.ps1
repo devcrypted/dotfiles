@@ -63,3 +63,36 @@ Describe 'package selection' {
         Test-Path (Join-Path $env:ProgramData 'dotfiles' 'profile.json') | Should -BeFalse
     }
 }
+
+Describe 'hardening level' {
+    BeforeAll {
+        # -ListHarden prints what harden.ps1 would be called with, then exits.
+        function Get-Harden([hashtable]$Profile) {
+            $env:ProgramData = Join-Path $TestDrive ([guid]::NewGuid())
+            $dir = Join-Path $env:ProgramData 'dotfiles'
+            New-Item -ItemType Directory -Force -Path $dir | Out-Null
+            if ($Profile) { $Profile | ConvertTo-Json | Set-Content (Join-Path $dir 'profile.json') }
+            return (& $script:Install -ListHarden -Yes | Out-String | ConvertFrom-Json)
+        }
+    }
+
+    It 'is standard on a first run without answers (never aggressive)' {
+        (Get-Harden).level | Should -Be 'standard'
+    }
+
+    It 'reads an old harden yes/no answer as standard or none' {
+        (Get-Harden @{ harden = $true }).level | Should -Be 'standard'
+        (Get-Harden @{ harden = $false }).level | Should -Be 'none'
+    }
+
+    It 'passes the aggressive keep answers on as -Keep' {
+        $h = Get-Harden @{ hardenLevel = 'aggressive'; keepBluetooth = $true; keepHello = $true; keepRemote = $false; keepPrinting = $false }
+        $h.level | Should -Be 'aggressive'
+        @($h.keep) | Should -Be @('bluetooth', 'hello')
+    }
+
+    It 'never writes the profile' {
+        Get-Harden | Out-Null
+        Test-Path (Join-Path $env:ProgramData 'dotfiles' 'profile.json') | Should -BeFalse
+    }
+}

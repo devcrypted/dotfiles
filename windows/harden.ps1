@@ -20,6 +20,9 @@
                  menu, no recent/frequent files, no OneDrive ads
       ui         dark mode, no lock screen/Settings ads, no welcome or "finish setup"
                  nags, no Sticky Keys prompt, Fast Startup off (dual boot safe)
+      power      never sleep or hibernate, the lid does nothing, the screen stays on
+                 (aggressive: on battery only, screen off after 15 min, no turbo, CPU
+                 max 80%, max efficiency, battery saver always, radios power saving)
       edge       Edge policies: no first run, startup boost, background mode, shopping,
                  sidebar or tracking (Edge itself stays: Windows depends on it)
       onedrive   uninstall OneDrive (skip with -KeepOneDrive; local files are kept)
@@ -29,11 +32,25 @@
                  UAC always notify, LSA protection, firewall on, no Remote Assistance
       updates    no forced restarts while signed in, no peer-to-peer update sharing
       cleanup    temp files, Delivery Optimization cache, component store cleanup
+
+    -Level aggressive adds these (lists in harden.json; -Keep spares device groups):
+      storeapps  remove every store/inbox app except harden.json's appxKeep (winget,
+                 Windows Security, frameworks, codecs, driver panels). The Store goes too.
+                 This can't be undone with -Restore.
+      services   set unused services to Manual (start on demand) or Disabled; groups
+                 printing, bluetooth, hello, remote are spared with -Keep
+      background no background store apps; telemetry task folders off; startup apps
+                 not in startupKeep disabled (as Task Manager does it, so reversible)
+      pins       Start and taskbar pins from harden.json; installer desktop shortcuts gone
+      brave      Brave policies (no Rewards, Wallet, VPN, Leo, News, telemetry...) and
+                 Brave as the default browser from the next sign-in
+    and extends edge (uninstall Edge, keep WebView2) and updates (no drivers via WU).
 .EXAMPLE
     .\windows\harden.ps1 -DryRun              # list what would change; changes nothing
-    .\windows\harden.ps1                       # do everything
+    .\windows\harden.ps1                       # do everything (standard level)
     .\windows\harden.ps1 -Skip onedrive,xbox -TaskbarLeft
     .\windows\harden.ps1 -Only privacy,start,taskbar
+    .\windows\harden.ps1 -Level aggressive -Keep bluetooth,hello -DryRun
     .\windows\harden.ps1 -Restore C:\ProgramData\dotfiles\harden-undo-20261030-101500.json
 #>
 # PSScriptAnalyzer: deliberate style in this script (see .pre-commit-config.yaml).
@@ -44,12 +61,19 @@
 [CmdletBinding()]
 param(
     [switch]$DryRun,
-    [ValidateSet('apps', 'privacy', 'ai', 'start', 'taskbar', 'explorer', 'ui', 'edge',
-        'onedrive', 'xbox', 'security', 'updates', 'cleanup')]
+    [ValidateSet('standard', 'aggressive')]
+    [string]$Level = 'standard',
+    # Aggressive only: device groups whose services stay as they are.
+    [ValidateSet('printing', 'bluetooth', 'hello', 'remote')]
+    [string[]]$Keep = @(),
+    [ValidateSet('apps', 'storeapps', 'privacy', 'services', 'background', 'ai', 'start', 'taskbar', 'pins',
+        'explorer', 'ui', 'power', 'edge', 'brave', 'onedrive', 'xbox', 'security', 'updates', 'cleanup')]
     [string[]]$Only = @(),
-    [ValidateSet('apps', 'privacy', 'ai', 'start', 'taskbar', 'explorer', 'ui', 'edge',
-        'onedrive', 'xbox', 'security', 'updates', 'cleanup')]
+    [ValidateSet('apps', 'storeapps', 'privacy', 'services', 'background', 'ai', 'start', 'taskbar', 'pins',
+        'explorer', 'ui', 'power', 'edge', 'brave', 'onedrive', 'xbox', 'security', 'updates', 'cleanup')]
     [string[]]$Skip = @(),
+    # harden.json; found next to this script or downloaded when not given.
+    [string]$DataFile,
     [switch]$KeepOneDrive,
     [switch]$KeepXbox,
     # Move the Windows 11 taskbar icons to the left.
@@ -60,12 +84,8 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$principal = [Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()
-if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
-    throw 'Run this script from an elevated (Administrator) PowerShell.'
-}
-
-$StateDir = Join-Path $env:ProgramData 'dotfiles'
+$RawBase = 'https://raw.githubusercontent.com/devcrypted/dotfiles/main/windows'
+$StateDir = Join-Path "$env:ProgramData" 'dotfiles'
 $script:Undo = New-Object System.Collections.Generic.List[object]
 $script:Changes = 0
 $script:Notes = New-Object System.Collections.Generic.List[string]
@@ -126,9 +146,12 @@ function Disable-Task([string]$Path, [string]$Name) {
 }
 
 function Remove-Appx([string[]]$Patterns) {
+    # Listed once: both lists take seconds, and sections remove dozens of patterns.
+    $allInstalled = @(Get-AppxPackage -AllUsers -ErrorAction SilentlyContinue)
+    $allProvisioned = @(Get-AppxProvisionedPackage -Online -ErrorAction SilentlyContinue)
     foreach ($pattern in $Patterns) {
-        $installed = @(Get-AppxPackage -AllUsers -Name $pattern -ErrorAction SilentlyContinue)
-        $provisioned = @(Get-AppxProvisionedPackage -Online | Where-Object DisplayName -Like $pattern)
+        $installed = @($allInstalled | Where-Object Name -Like $pattern)
+        $provisioned = @($allProvisioned | Where-Object DisplayName -Like $pattern)
         if (-not $installed -and -not $provisioned) { continue }
         Write-Change "remove app $pattern"
         if ($DryRun) { continue }
@@ -153,6 +176,141 @@ function Disable-Feature([string]$Name) {
     }
 }
 
+# Write a file this script owns (layouts, policies) only when its content differs.
+function Write-StateFile([string]$Path, [string]$Content) {
+    if ((Test-Path -LiteralPath $Path) -and (Get-Content -Raw -LiteralPath $Path) -eq $Content) { return $false }
+    Write-Change "write $Path"
+    if ($DryRun) { return $true }
+    New-Item -ItemType Directory -Force -Path (Split-Path $Path) | Out-Null
+    [IO.File]::WriteAllText($Path, $Content)  # UTF-8, no BOM
+    return $true
+}
+
+# --- Planning: pure functions over harden.json (tests/windows/harden.Tests.ps1) -------
+function Get-HardenData {
+    if (-not $script:HardenData) {
+        $path = $DataFile
+        if (-not $path -and $PSScriptRoot) { $path = Join-Path $PSScriptRoot 'harden.json' }
+        if (-not $path -or -not (Test-Path -LiteralPath $path)) {
+            $path = Join-Path $env:TEMP 'dotfiles-harden.json'
+            Invoke-WebRequest "$RawBase/harden.json" -OutFile $path -UseBasicParsing
+        }
+        $script:HardenData = Get-Content -Raw -LiteralPath $path | ConvertFrom-Json
+    }
+    return $script:HardenData
+}
+
+function Test-AnyLike([string]$Name, [string[]]$Patterns) {
+    foreach ($p in $Patterns) { if ($Name -like $p) { return $true } }
+    return $false
+}
+
+# Names of the packages the allowlist removes: store or sideloaded ("Developer") apps that
+# Windows lets go of, are not frameworks, and match no keep pattern.
+function Select-RemovableAppx($Packages, [string[]]$Keep) {
+    $Packages | Where-Object {
+        $_.SignatureKind -in 'Store', 'Developer' -and -not $_.NonRemovable -and -not $_.IsFramework -and
+        -not (Test-AnyLike $_.Name $Keep)
+    } | ForEach-Object Name | Select-Object -Unique
+}
+
+function Get-ServicePlan($Services, [string[]]$Keep) {
+    @($Services | Where-Object { $Keep -notcontains $_.group })
+}
+
+# harden.json power setting names -> powercfg subgroup and setting (aliases where powercfg
+# has one, Windows' fixed IDs where it doesn't).
+$PowerSettingIds = @{
+    VIDEOIDLE       = 'SUB_VIDEO', 'VIDEOIDLE'
+    ADAPTBRIGHT     = 'SUB_VIDEO', 'ADAPTBRIGHT'
+    STANDBYIDLE     = 'SUB_SLEEP', 'STANDBYIDLE'
+    HIBERNATEIDLE   = 'SUB_SLEEP', 'HIBERNATEIDLE'
+    PROCTHROTTLEMAX = 'SUB_PROCESSOR', 'PROCTHROTTLEMAX'
+    ASPM            = 'SUB_PCIEXPRESS', 'ASPM'
+    PERFBOOSTMODE   = 'SUB_PROCESSOR', 'be337238-0d82-4146-a960-4f3749d470c7' # gitleaks:allow (turbo boost mode)
+    PERFEPP         = 'SUB_PROCESSOR', '36687f9e-e3a5-4dbf-b1dc-15eb381c6863' # gitleaks:allow (energy performance preference)
+    LIDACTION       = 'SUB_BUTTONS', '5ca83367-6e45-459f-a27b-476b1d01c936' # gitleaks:allow (lid close action)
+    ESBATTTHRESHOLD = 'de830923-a562-41af-a086-e3a2c6bad2da', 'e69653ca-cf7f-4f05-aa73-cb833fa90ad4' # gitleaks:allow (battery saver level)
+    WIFIPOWER       = '19cbb8fa-5279-450e-9fac-8a3d5fedd0c1', '12bbebe6-58d6-4636-95bb-3217ef867c1a' # gitleaks:allow (Wi-Fi power saving)
+    USBSUSPEND      = '2a737441-1930-4402-8d77-b2bebba308a3', '48e6b7a6-50f5-4782-a5d4-53bb8f07e226' # gitleaks:allow (USB selective suspend)
+}
+function Resolve-PowerSetting([string]$Name) { $PowerSettingIds[$Name] }
+
+# The power settings for a level: standard's, with aggressive's laid over them per
+# power source (ac = plugged in, dc = on battery; $null = leave alone).
+function Get-PowerPlan($Power, [string]$Level) {
+    $plan = [ordered]@{}
+    $levels = if ($Level -eq 'aggressive') { 'standard', 'aggressive' } else { , 'standard' }
+    foreach ($l in $levels) {
+        foreach ($e in $Power.$l) {
+            if (-not $plan.Contains($e.setting)) { $plan[$e.setting] = [pscustomobject]@{ setting = $e.setting; ac = $null; dc = $null } }
+            if ($null -ne $e.ac) { $plan[$e.setting].ac = $e.ac }
+            if ($null -ne $e.dc) { $plan[$e.setting].dc = $e.dc }
+        }
+    }
+    $plan.Values
+}
+
+function Get-SectionNames([string]$Level) {
+    $standard = 'apps', 'privacy', 'ai', 'start', 'taskbar', 'explorer', 'ui', 'power', 'edge', 'onedrive', 'xbox',
+    'security', 'updates', 'cleanup'
+    if ($Level -ne 'aggressive') { return $standard }
+    # Each aggressive section runs right after the standard one it builds on.
+    $after = @{ apps = 'storeapps'; privacy = 'services', 'background'; taskbar = 'pins'; edge = 'brave' }
+    foreach ($name in $standard) { $name; if ($after[$name]) { $after[$name] } }
+}
+
+function ConvertTo-XmlText([string]$Text) { [Security.SecurityElement]::Escape($Text) }
+
+# Windows 11 taskbar pins: a Start layout file whose pin list replaces the default one.
+function New-TaskbarLayoutXml($Pins) {
+    $items = foreach ($pin in $Pins) {
+        if ($pin.packagedAppId) { '        <taskbar:UWA AppUserModelID="{0}" />' -f (ConvertTo-XmlText $pin.packagedAppId) }
+        elseif ($pin.desktopAppId) { '        <taskbar:DesktopApp DesktopApplicationID="{0}" />' -f (ConvertTo-XmlText $pin.desktopAppId) }
+        else { '        <taskbar:DesktopApp DesktopApplicationLinkPath="{0}" />' -f (ConvertTo-XmlText $pin.desktopAppLink) }
+    }
+    $head = @(
+        '<?xml version="1.0" encoding="utf-8"?>'
+        '<LayoutModificationTemplate xmlns="http://schemas.microsoft.com/Start/2014/LayoutModification"'
+        '  xmlns:defaultlayout="http://schemas.microsoft.com/Start/2014/FullDefaultLayout"'
+        '  xmlns:start="http://schemas.microsoft.com/Start/2014/StartLayout"'
+        '  xmlns:taskbar="http://schemas.microsoft.com/Start/2014/TaskbarLayout" Version="1">'
+        '  <CustomTaskbarLayoutCollection PinListPlacement="Replace">'
+        '    <defaultlayout:TaskbarLayout>'
+        '      <taskbar:TaskbarPinList>'
+    )
+    $foot = @(
+        '      </taskbar:TaskbarPinList>'
+        '    </defaultlayout:TaskbarLayout>'
+        '  </CustomTaskbarLayoutCollection>'
+        '</LayoutModificationTemplate>'
+    )
+    ($head + @($items) + $foot) -join "`r`n"
+}
+
+# Windows 11 Start pins: the ConfigureStartPins policy's JSON.
+function ConvertTo-StartPinsJson($Pins) {
+    @{ pinnedList = @($Pins) } | ConvertTo-Json -Depth 4 -Compress
+}
+
+# Default apps policy file: each listed link type and file type opens with one app.
+function New-DefaultAppsXml($Apps, [string]$ProgId) {
+    if (-not $ProgId) { $ProgId = $Apps.progId }
+    $lines = foreach ($type in $Apps.types) {
+        '  <Association Identifier="{0}" ProgId="{1}" ApplicationName="{2}" />' -f (ConvertTo-XmlText $type),
+        (ConvertTo-XmlText $ProgId), (ConvertTo-XmlText $Apps.appName)
+    }
+    (@('<?xml version="1.0" encoding="UTF-8"?>', '<DefaultAssociations>') + @($lines) + '</DefaultAssociations>') -join "`r`n"
+}
+
+# Dot-sourced (by the tests): stop here, with the functions defined and nothing changed.
+if ($MyInvocation.InvocationName -eq '.') { return }
+
+$principal = [Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()
+if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
+    throw 'Run this script from an elevated (Administrator) PowerShell.'
+}
+
 # --- Restore -----------------------------------------------------------------------
 if ($Restore) {
     $records = Get-Content -Raw -LiteralPath $Restore | ConvertFrom-Json
@@ -170,8 +328,10 @@ if ($Restore) {
             }
             'Service' { Set-Service -Name $r.Name -StartupType $r.StartType -ErrorAction SilentlyContinue }
             'Task' { Enable-ScheduledTask -TaskPath $r.Path -TaskName $r.Name -ErrorAction SilentlyContinue | Out-Null }
+            'Power' { powercfg "/set$($r.Side)valueindex" SCHEME_CURRENT $r.Sub $r.Setting $r.Value }
         }
     }
+    powercfg /setactive SCHEME_CURRENT
     Write-Host "Restored $($records.Count) setting(s) from $Restore. Sign out and back in (or restart) to see them." -ForegroundColor Green
     return
 }
@@ -218,6 +378,31 @@ function Invoke-Apps {
     Set-Reg 'HKLM\SOFTWARE\Microsoft\WindowsUpdate\Orchestrator\UScheduler_Oobe\OutlookUpdate' 'workCompleted' 1
     Set-Reg 'HKLM\SOFTWARE\Microsoft\WindowsUpdate\Orchestrator\UScheduler_Oobe\DevHomeUpdate' 'workCompleted' 1
     Add-Note 'Removed apps can be reinstalled from the Microsoft Store (or winget) if you miss one.'
+}
+
+function Invoke-StoreApps {
+    $keep = @((Get-HardenData).appxKeep.pattern)
+    if ($KeepXbox) { $keep += 'Microsoft.Xbox*', 'Microsoft.GamingApp' }
+    if ($KeepOneDrive) { $keep += 'Microsoft.OneDriveSync' }
+    $installed = @(Get-AppxPackage -AllUsers -ErrorAction SilentlyContinue)
+    # Provisioned packages (what new accounts get) carry no flags; frameworks aren't provisioned.
+    $provisioned = @(Get-AppxProvisionedPackage -Online -ErrorAction SilentlyContinue |
+            ForEach-Object { [pscustomobject]@{ Name = $_.DisplayName; SignatureKind = 'Store'; NonRemovable = $false; IsFramework = $false } })
+    $names = @(Select-RemovableAppx -Packages ($installed + $provisioned) -Keep $keep)
+    if ($names) {
+        Remove-Appx $names
+        Add-Note 'Store apps removed by the allowlist cannot be restored with -Restore; reinstall them with winget (or reset Windows).'
+    }
+    # Nothing comes back by itself, and winget searches only its own catalogue.
+    Set-Reg 'HKLM\SOFTWARE\Policies\Microsoft\WindowsStore' 'AutoDownload' 2
+    Set-Reg 'HKLM\SOFTWARE\Policies\Microsoft\WindowsStore' 'RemoveWindowsStore' 1
+    if (Get-Command winget -ErrorAction SilentlyContinue) {
+        $sources = (winget source list 2>$null) -join "`n"
+        if ($sources -match '(?m)^msstore\s') {
+            Write-Change 'winget: remove the msstore source'
+            if (-not $DryRun) { winget source remove --name msstore 2>$null | Out-Null }
+        }
+    }
 }
 
 function Invoke-Privacy {
@@ -296,6 +481,51 @@ function Invoke-Privacy {
     foreach ($t in $tasks) { Disable-Task $t[0] $t[1] }
 }
 
+function Invoke-Services {
+    foreach ($s in Get-ServicePlan -Services (Get-HardenData).services -Keep $Keep) {
+        if (Get-Service -Name $s.name -ErrorAction SilentlyContinue) {
+            Disable-Svc $s.name $s.start
+        } elseif (Test-Path -LiteralPath "Registry::HKLM\SYSTEM\CurrentControlSet\Services\$($s.name)") {
+            # Per-user service templates (BluetoothUserService, OneSyncSvc...) aren't listed
+            # by Get-Service; their start type is a registry value.
+            Set-Reg "HKLM\SYSTEM\CurrentControlSet\Services\$($s.name)" 'Start' $(if ($s.start -eq 'Disabled') { 4 } else { 3 })
+        }
+    }
+    if ($Keep) { Write-Host "  kept: $($Keep -join ', ')" -ForegroundColor DarkGray }
+}
+
+function Invoke-Background {
+    $data = Get-HardenData
+    # Store apps may not run in the background; Win32 apps are covered by startup below.
+    Set-Reg 'HKLM\SOFTWARE\Policies\Microsoft\Windows\AppPrivacy' 'LetAppsRunInBackground' 2
+    Set-Reg 'HKCU\Software\Microsoft\Windows\CurrentVersion\BackgroundAccessApplications' 'GlobalUserDisabled' 1
+    Set-Reg 'HKCU\Software\Microsoft\Windows\CurrentVersion\Search' 'BackgroundAppGlobalToggle' 0
+    foreach ($t in $data.tasks) {
+        Get-ScheduledTask -TaskPath "$($t.path)*" -ErrorAction SilentlyContinue |
+            ForEach-Object { Disable-Task $_.TaskPath $_.TaskName }
+    }
+    # Startup apps: disabled the way Task Manager does it (a StartupApproved value whose
+    # first byte is 3), so the Startup tab can turn one back on.
+    $keep = @($data.startupKeep.pattern)
+    $approved = 'Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved'
+    $sources = @(
+        @{ Hive = 'HKCU'; Names = { (Get-Item 'Registry::HKCU\Software\Microsoft\Windows\CurrentVersion\Run' -ErrorAction SilentlyContinue).GetValueNames() }; Key = 'Run' }
+        @{ Hive = 'HKLM'; Names = { (Get-Item 'Registry::HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Run' -ErrorAction SilentlyContinue).GetValueNames() }; Key = 'Run' }
+        @{ Hive = 'HKLM'; Names = { (Get-Item 'Registry::HKLM\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Run' -ErrorAction SilentlyContinue).GetValueNames() }; Key = 'Run32' }
+        @{ Hive = 'HKCU'; Names = { (Get-ChildItem "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Startup" -File -ErrorAction SilentlyContinue).Name }; Key = 'StartupFolder' }
+        @{ Hive = 'HKLM'; Names = { (Get-ChildItem "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\StartUp" -File -ErrorAction SilentlyContinue).Name }; Key = 'StartupFolder' }
+    )
+    foreach ($src in $sources) {
+        foreach ($name in @(& $src.Names | Where-Object { $_ -and $_ -ne 'desktop.ini' })) {
+            if (Test-AnyLike $name $keep) { continue }
+            $key = "Registry::$($src.Hive)\$approved\$($src.Key)"
+            $current = (Get-ItemProperty -LiteralPath $key -Name $name -ErrorAction SilentlyContinue).$name
+            if ($current -and ($current[0] % 2) -eq 1) { continue }  # already disabled
+            Set-Reg "$($src.Hive)\$approved\$($src.Key)" $name ([byte[]](3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)) 'Binary'
+        }
+    }
+}
+
 function Invoke-AI {
     Set-Reg 'HKLM\SOFTWARE\Policies\Microsoft\Windows\WindowsCopilot' 'TurnOffWindowsCopilot' 1
     Set-Reg 'HKCU\Software\Policies\Microsoft\Windows\WindowsCopilot' 'TurnOffWindowsCopilot' 1
@@ -366,6 +596,42 @@ function Invoke-Taskbar {
     if ($TaskbarLeft) { Set-Reg $Adv 'TaskbarAl' 0 }
 }
 
+function Invoke-Pins {
+    $pins = (Get-HardenData).pins
+    $explorerPolicy = 'HKLM\SOFTWARE\Policies\Microsoft\Windows\Explorer'
+    # Taskbar: a layout file whose pin list replaces Windows' own, applied at sign-in.
+    $layout = Join-Path $StateDir 'taskbar-layout.xml'
+    $layoutChanged = Write-StateFile $layout (New-TaskbarLayoutXml $pins.taskbar)
+    Set-Reg $explorerPolicy 'StartLayoutFile' $layout 'ExpandString'
+    Set-Reg $explorerPolicy 'LockedStartLayout' 1
+    if ($layoutChanged -and -not $DryRun) {
+        # Drop the current pins so the layout's list is the whole taskbar.
+        Remove-Item -LiteralPath 'Registry::HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Taskband' -Recurse -Force -ErrorAction SilentlyContinue
+        Remove-Item "$env:APPDATA\Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar\*.lnk" -Force -ErrorAction SilentlyContinue
+    }
+    # Start: the ConfigureStartPins policy, as MDM would set it.
+    $provider = 'B5292708-1619-419B-9923-E5D9F3925E71' # gitleaks:allow (Windows' built-in policy provider ID)
+    $json = ConvertTo-StartPinsJson $pins.start
+    $before = $script:Changes
+    $pm = 'HKLM\SOFTWARE\Microsoft\PolicyManager\current\device\Start'
+    Set-Reg $pm 'ConfigureStartPins' $json 'String'
+    Set-Reg $pm 'ConfigureStartPins_ProviderSet' 1
+    Set-Reg $pm 'ConfigureStartPins_WinningProvider' $provider 'String'
+    Set-Reg "HKLM\SOFTWARE\Microsoft\PolicyManager\providers\$provider\default\Device\Start" 'ConfigureStartPins' $json 'String'
+    Set-Reg "HKLM\SOFTWARE\Microsoft\PolicyManager\providers\$provider\default\Device\Start" 'ConfigureStartPins_LastWrite' 1
+    if ($script:Changes -ne $before -and -not $DryRun) {
+        # Start keeps its pins in start2.bin; without it, the policy's pins are used.
+        Remove-Item "$env:LOCALAPPDATA\Packages\Microsoft.Windows.StartMenuExperienceHost_cw5n1h2txyewy\LocalState\start*.bin" -Force -ErrorAction SilentlyContinue
+    }
+    # Shortcuts installers drop on the shared desktop (Brave, VLC...). Yours are left alone.
+    $public = @(Get-ChildItem "$env:PUBLIC\Desktop\*.lnk" -ErrorAction SilentlyContinue)
+    if ($public) {
+        Write-Change "remove $($public.Count) installer shortcut(s) from the shared desktop"
+        if (-not $DryRun) { $public | Remove-Item -Force -ErrorAction SilentlyContinue }
+    }
+    Add-Note 'Start and taskbar pins apply after you sign out and back in.'
+}
+
 function Invoke-Explorer {
     Set-Reg $Adv 'HideFileExt' 0
     Set-Reg $Adv 'Hidden' 1
@@ -419,6 +685,36 @@ function Invoke-UI {
     Set-Reg 'HKLM\SOFTWARE\Policies\Microsoft\Windows\GameDVR' 'AllowGameDVR' 0
 }
 
+# Current plugged-in and on-battery values of a setting in the active power plan, or
+# $null when this machine has no such setting (no battery, no Wi-Fi...).
+function Get-PowerValue([string]$Sub, [string]$Setting) {
+    $out = powercfg /qh SCHEME_CURRENT $Sub $Setting 2>$null
+    if ($LASTEXITCODE -ne 0) { return $null }
+    # The last two hex values are the current AC and DC indexes (works in any language).
+    $idx = @($out | Select-String ':\s+0x([0-9a-fA-F]+)\s*$' | ForEach-Object { [Convert]::ToInt32($_.Matches[0].Groups[1].Value, 16) })
+    if ($idx.Count -lt 2) { return $null }
+    return @{ ac = $idx[-2]; dc = $idx[-1] }
+}
+
+function Invoke-Power {
+    $changed = $false
+    foreach ($e in Get-PowerPlan -Power (Get-HardenData).power -Level $Level) {
+        $sub, $setting = Resolve-PowerSetting $e.setting
+        $current = Get-PowerValue $sub $setting
+        if (-not $current) { continue }
+        foreach ($side in 'ac', 'dc') {
+            if ($null -eq $e.$side -or $current[$side] -eq [int]$e.$side) { continue }
+            $where = if ($side -eq 'ac') { 'plugged in' } else { 'on battery' }
+            Write-Change "power: $($e.setting) = $($e.$side) ($where)"
+            if ($DryRun) { continue }
+            $script:Undo.Add([pscustomobject]@{ Kind = 'Power'; Sub = $sub; Setting = $setting; Side = $side; Value = $current[$side] })
+            powercfg "/set$($side)valueindex" SCHEME_CURRENT $sub $setting ([int]$e.$side)
+            $changed = $true
+        }
+    }
+    if ($changed) { powercfg /setactive SCHEME_CURRENT }  # re-apply the plan now
+}
+
 function Invoke-Edge {
     $edge = 'HKLM\SOFTWARE\Policies\Microsoft\Edge'
     $off = @('StartupBoostEnabled', 'BackgroundModeEnabled', 'EdgeShoppingAssistantEnabled', 'HubsSidebarEnabled',
@@ -435,6 +731,67 @@ function Invoke-Edge {
     Set-Reg $edge 'DefaultBrowserSettingEnabled' 0
     Set-Reg 'HKLM\SOFTWARE\Policies\Microsoft\EdgeUpdate' 'CreateDesktopShortcutDefault' 0
     Set-Reg 'HKLM\SOFTWARE\Policies\Microsoft\Windows\EdgeUI' 'DisableMFUTracking' 1
+    if ($Level -eq 'aggressive') { Remove-Edge }
+}
+
+# Uninstall Edge, keep the WebView2 runtime (apps embed it). Best effort: setup.exe only
+# agrees with AllowUninstall set and a stub of the old Edge app present, and a Windows
+# feature update can bring Edge back; a rerun removes it again.
+function Remove-Edge {
+    # Edge Stable's update app ID: never (re)install it. WebView2 keeps updating.
+    Set-Reg 'HKLM\SOFTWARE\Policies\Microsoft\EdgeUpdate' 'Install{56EB18F8-B008-4CBD-B6D2-8C97FE7E9062}' 0 # gitleaks:allow
+    Set-Reg 'HKLM\SOFTWARE\Microsoft\EdgeUpdate' 'DoNotUpdateToEdgeWithChromium' 1
+    $exe = "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe"
+    $setup = Get-ChildItem "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\*\Installer\setup.exe" -ErrorAction SilentlyContinue |
+        Sort-Object FullName -Descending | Select-Object -First 1
+    if (-not (Test-Path $exe) -or -not $setup) { return }
+    Set-Reg 'HKLM\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdateDev' 'AllowUninstall' 1
+    Write-Change 'uninstall Microsoft Edge (the WebView2 runtime stays)'
+    if ($DryRun) { return }
+    Get-Process msedge -ErrorAction SilentlyContinue | Stop-Process -Force
+    $stubDir = "$env:SystemRoot\SystemApps\Microsoft.MicrosoftEdge_8wekyb3d8bbwe"
+    $stub = Join-Path $stubDir 'MicrosoftEdge.exe'
+    $madeStub = -not (Test-Path $stub)
+    if ($madeStub) { New-Item -ItemType Directory -Force -Path $stubDir | Out-Null; New-Item -ItemType File -Path $stub | Out-Null }
+    try {
+        Start-Process $setup.FullName '--uninstall --system-level --force-uninstall' -Wait -WindowStyle Hidden
+    } finally {
+        if ($madeStub) { Remove-Item $stub -Force -ErrorAction SilentlyContinue }
+    }
+    if (Test-Path $exe) { Add-Note 'Edge could not be uninstalled on this Windows build; its policies keep it quiet.' }
+}
+
+function Invoke-Brave {
+    $data = Get-HardenData
+    foreach ($p in $data.brave.PSObject.Properties) {
+        $type = if ($p.Value -is [string]) { 'String' } else { 'DWord' }
+        Set-Reg 'HKLM\SOFTWARE\Policies\BraveSoftware\Brave' $p.Name $p.Value $type
+    }
+    # Brave as the default browser: Windows protects the user's choice from scripts, but
+    # applies a default associations file from policy at the next sign-in.
+    $progId = Get-BraveProgId
+    if (-not $progId) {
+        Add-Note 'Brave is not installed, so it was not made the default browser (winget install Brave.Brave, then rerun).'
+        return
+    }
+    $file = Join-Path $StateDir 'default-apps.xml'
+    Write-StateFile $file (New-DefaultAppsXml -Apps $data.defaultApps -ProgId $progId) | Out-Null
+    Set-Reg 'HKLM\SOFTWARE\Policies\Microsoft\Windows\System' 'DefaultAssociationsConfiguration' $file 'String'
+    Add-Note 'Brave becomes the default browser at your next sign-in. If it does not, Settings > Apps > Default apps > Brave > Set default.'
+}
+
+# The ProgId Brave registered for https links (machine installs: BraveHTML; per-user
+# installs add a suffix).
+function Get-BraveProgId {
+    foreach ($hive in 'HKLM', 'HKCU') {
+        $clients = Get-ChildItem "Registry::$hive\SOFTWARE\Clients\StartMenuInternet" -ErrorAction SilentlyContinue |
+            Where-Object PSChildName -Like 'Brave*'
+        foreach ($c in $clients) {
+            $id = (Get-ItemProperty -LiteralPath "Registry::$($c.Name)\Capabilities\URLAssociations" -ErrorAction SilentlyContinue).https
+            if ($id) { return $id }
+        }
+    }
+    return $null
 }
 
 function Invoke-OneDrive {
@@ -565,6 +922,10 @@ function Invoke-Updates {
     Set-Reg 'HKLM\SOFTWARE\Microsoft\WindowsUpdate\UX\Settings' 'RestartNotificationsAllowed2' 1
     # Updates for other Microsoft products (Office, .NET) through Windows Update.
     Set-Reg 'HKLM\SOFTWARE\Microsoft\WindowsUpdate\UX\Settings' 'AllowMUUpdateService' 1
+    if ($Level -eq 'aggressive') {
+        # Drivers come from the vendor (or Device Manager), not with monthly updates.
+        Set-Reg 'HKLM\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate' 'ExcludeWUDriversInQualityUpdate' 1
+    }
 }
 
 function Invoke-Cleanup {
@@ -583,16 +944,23 @@ function Invoke-Cleanup {
 }
 
 # --- Run -----------------------------------------------------------------------------
-$sections = [ordered]@{
-    apps = 'Invoke-Apps'; privacy = 'Invoke-Privacy'; ai = 'Invoke-AI'; start = 'Invoke-Start'
-    taskbar = 'Invoke-Taskbar'; explorer = 'Invoke-Explorer'; ui = 'Invoke-UI'; edge = 'Invoke-Edge'
+$sections = @{
+    apps = 'Invoke-Apps'; storeapps = 'Invoke-StoreApps'; privacy = 'Invoke-Privacy'; services = 'Invoke-Services'
+    background = 'Invoke-Background'; ai = 'Invoke-AI'; start = 'Invoke-Start'; taskbar = 'Invoke-Taskbar'
+    pins = 'Invoke-Pins'; explorer = 'Invoke-Explorer'; ui = 'Invoke-UI'; power = 'Invoke-Power'
+    edge = 'Invoke-Edge'; brave = 'Invoke-Brave'
     onedrive = 'Invoke-OneDrive'; xbox = 'Invoke-Xbox'; security = 'Invoke-Security'
     updates = 'Invoke-Updates'; cleanup = 'Invoke-Cleanup'
 }
-$selected = $sections.Keys | Where-Object { (-not $Only -or $Only -contains $_) -and $Skip -notcontains $_ }
+$selected = Get-SectionNames -Level $Level | Where-Object { (-not $Only -or $Only -contains $_) -and $Skip -notcontains $_ }
+$missing = @($Only | Where-Object { $selected -notcontains $_ -and $Skip -notcontains $_ })
+if ($missing) { throw "Section(s) $($missing -join ', ') need -Level aggressive." }
 
 $mode = if ($DryRun) { 'dry run: nothing changes' } else { 'applying' }
-Write-Host "Windows hardening ($mode) - $((Get-CimInstance Win32_OperatingSystem).Caption) build $Build" -ForegroundColor Cyan
+Write-Host "Windows hardening, $Level level ($mode) - $((Get-CimInstance Win32_OperatingSystem).Caption) build $Build" -ForegroundColor Cyan
+if ($selected -contains 'storeapps') {
+    Write-Host 'The storeapps section removes apps for good: -Restore cannot bring them back.' -ForegroundColor Yellow
+}
 
 if (-not $DryRun -and -not $NoRestorePoint) {
     Write-Host 'Creating a System Restore point...' -ForegroundColor Cyan
@@ -623,7 +991,7 @@ try {
     }
 }
 
-if (-not $DryRun -and ($selected -contains 'taskbar' -or $selected -contains 'explorer' -or $selected -contains 'start')) {
+if (-not $DryRun -and ($selected | Where-Object { $_ -in 'taskbar', 'explorer', 'start', 'pins' })) {
     Get-Process explorer -ErrorAction SilentlyContinue | Stop-Process -Force  # restarts by itself
 }
 foreach ($note in $script:Notes) { Write-Host "note: $note" -ForegroundColor DarkCyan }

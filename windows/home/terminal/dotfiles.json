@@ -1,0 +1,13 @@
+{
+  "$help": "Windows Terminal fragment linked by windows/install.ps1: the Nerd Font for starship icons in PowerShell 7 and Windows PowerShell.",
+  "profiles": [
+    {
+      "updates": "{574e775e-4f2a-5b96-ac1e-a2962a402336}",
+      "font": { "face": "JetBrainsMono Nerd Font" }
+    },
+    {
+      "updates": "{61c54bbd-c2c6-5271-96e7-009a87ff44bf}",
+      "font": { "face": "JetBrainsMono Nerd Font" }
+    }
+  ]
+}

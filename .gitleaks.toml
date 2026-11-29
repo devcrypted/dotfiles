@@ -46,7 +46,13 @@ description = "UUID (e.g. Azure tenant, subscription or client ID)"
 regex = '''\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\b'''
 tags = ["pii"]
 [[rules.allowlists]]
-regexes = ['''^0{8}-0{4}-0{4}-0{4}-0{12}$''']
+regexes = [
+  '''^0{8}-0{4}-0{4}-0{4}-0{12}$''',
+  # Windows Terminal's built-in profile IDs (PowerShell 7, Windows PowerShell), used by
+  # windows/home/terminal/dotfiles.json, a JSON file that can't carry gitleaks:allow.
+  '''^574e775e-4f2a-5b96-ac1e-a2962a402336$''',
+  '''^61c54bbd-c2c6-5271-96e7-009a87ff44bf$''',
+]
 
 [[rules]]
 id = "pii-home-path"

@@ -4,9 +4,16 @@
     Idempotent Windows setup: winget apps, WSL with an Ubuntu distro, then debloating
     and hardening (windows/harden.ps1).
 .DESCRIPTION
-    The first run asks a few questions about this machine (harden it? keep OneDrive?
-    keep Xbox? taskbar on the left?) and saves the answers to
+    The first run asks a few questions about this machine (how hard to harden it: none,
+    standard or aggressive; keep OneDrive? keep Xbox? taskbar on the left? and, for
+    aggressive, which device services to keep) and saves the answers to
     %ProgramData%\dotfiles\profile.json, so later runs don't ask. -Setup asks again.
+    Aggressive also removes every store app outside an allowlist, Edge, background
+    services and startup apps, and sets Start/taskbar pins and Brave (windows\harden.ps1).
+
+    Configs: links the shared nvim, starship, lazygit and git configs from home\ and the
+    Windows ones from windows\home\ (PowerShell profile, Windows Terminal font) into place,
+    backing up what was there as .bak. -SkipConfigs or "skipConfigs": true turns it off.
 
     Personas are named toolsets (windows\personas.json: node, python, k8s, ai, azure,
     devops). packages.json is installed everywhere; each selected persona adds its
@@ -16,7 +23,8 @@
     Per-machine overrides (optional) go in %ProgramData%\dotfiles\config.json:
       { "skipApps":   ["Docker.DockerDesktop"],      winget IDs (base or persona) to leave out
         "extraApps":  ["Spotify.Spotify"],           more winget IDs for this machine
-        "hardenSkip": ["security", "edge"] }         harden.ps1 sections to leave alone
+        "hardenSkip": ["security", "edge"],          harden.ps1 sections to leave alone
+        "skipConfigs": true }                        don't link config files
 
     Safe to rerun: installed packages are skipped (never upgraded), enabled features
     and existing distros are left alone, and hardening runs again only when
@@ -29,6 +37,7 @@
     .\windows\install.ps1 -Yes                 # don't ask: harden with the defaults
     .\windows\install.ps1 -Persona node,k8s    # a Node.js and Kubernetes dev machine
     .\windows\install.ps1 -ListPackages        # preview the apps; changes nothing
+    .\windows\install.ps1 -ListHarden          # how harden.ps1 would be called; changes nothing
     irm https://dot.kamal.sh | iex             # short URL (web/worker.js)
 #>
 [CmdletBinding()]
@@ -47,17 +56,22 @@ param(
     # Toolsets from personas.json to install on top of the base list; "none" for the base only.
     [string[]]$Persona,
     # Print the winget IDs this machine would get, then exit. Changes nothing, needs no admin.
-    [switch]$ListPackages
+    [switch]$ListPackages,
+    # Print the arguments harden.ps1 would get (as JSON), then exit. Changes nothing.
+    [switch]$ListHarden,
+    [switch]$SkipConfigs
 )
 
 $ErrorActionPreference = 'Stop'
+$RepoUrl = 'https://github.com/devcrypted/dotfiles'
 $RawBase = 'https://raw.githubusercontent.com/devcrypted/dotfiles/main/windows'
 $StateDir = Join-Path $env:ProgramData 'dotfiles'
 $ProfileFile = Join-Path $StateDir 'profile.json'
 $ConfigFile = Join-Path $StateDir 'config.json'
 $StateFile = Join-Path $StateDir 'state.json'
 
-if (-not $ListPackages) {
+$listOnly = $ListPackages -or $ListHarden
+if (-not $listOnly) {
     $principal = [Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()
     if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
         throw 'Run this script from an elevated (Administrator) PowerShell.'
@@ -130,13 +144,31 @@ $hardenSkip = @($local.hardenSkip | Where-Object { $_ })
 if ($local) { Write-Host "Using overrides from $ConfigFile" -ForegroundColor DarkCyan }
 
 # --- Machine profile: asked once, saved -------------------------------------------
-$defaults = [ordered]@{ harden = $true; keepOneDrive = $false; keepXbox = $false; taskbarLeft = $false }
+$levels = 'none', 'standard', 'aggressive'
+$defaults = [ordered]@{
+    hardenLevel = 'standard'; keepOneDrive = $false; keepXbox = $false; taskbarLeft = $false
+    # Aggressive only: device services to leave alone (harden.ps1 -Keep).
+    keepPrinting = $true; keepBluetooth = $true; keepHello = $true; keepRemote = $true
+}
+$keepGroups = [ordered]@{ printing = 'keepPrinting'; bluetooth = 'keepBluetooth'; hello = 'keepHello'; remote = 'keepRemote' }
 $saved = Read-Json $ProfileFile
+# Profiles from before the levels saved `harden: true/false`.
+if ($saved -and $null -eq $saved.hardenLevel -and $null -ne $saved.harden) {
+    $saved | Add-Member -NotePropertyName hardenLevel -NotePropertyValue $(if ($saved.harden) { 'standard' } else { 'none' })
+}
 $answers = [ordered]@{}
 foreach ($key in $defaults.Keys) {
-    $answers[$key] = if ($saved -and $null -ne $saved.$key) { [bool]$saved.$key } else { $defaults[$key] }
+    $value = $defaults[$key]
+    if ($saved -and $null -ne $saved.$key) { $value = if ($value -is [bool]) { [bool]$saved.$key } else { [string]$saved.$key } }
+    $answers[$key] = $value
 }
-$missing = @($defaults.Keys | Where-Object { -not $saved -or $null -eq $saved.$_ })
+if ($levels -notcontains $answers.hardenLevel) {
+    throw "hardenLevel in $ProfileFile must be one of: $($levels -join ', ')"
+}
+# The keep answers are asked (and missed) only on the aggressive level.
+$missing = @($defaults.Keys | Where-Object {
+        ($keepGroups.Values -notcontains $_ -or $answers.hardenLevel -eq 'aggressive') -and (-not $saved -or $null -eq $saved.$_)
+    })
 $interactive = [Environment]::UserInteractive -and -not [Console]::IsInputRedirected -and -not $Yes
 
 # Personas. Precedence: -Persona, then the saved answer, then (asked below) nothing. They
@@ -169,21 +201,40 @@ function Ask([string]$Question, [bool]$Default) {
     }
 }
 
-if (-not $ListPackages -and $interactive -and ($Setup -or $missing -or -not $personasKnown)) {
+function Read-Choice([string]$Question, [string[]]$Choices, [string]$Default) {
+    while ($true) {
+        $reply = (Read-Host "  $Question ($($Choices -join ' / ')) [$Default]").Trim().ToLower()
+        if ($reply -eq '') { return $Default }
+        if ($Choices -contains $reply) { return $reply }
+        Write-Host "     Please answer $($Choices -join ', ')."
+    }
+}
+
+if (-not $listOnly -and $interactive -and ($Setup -or $missing -or -not $personasKnown)) {
     Write-Host "`nA few questions about this machine (saved to $ProfileFile; Enter keeps the [default]):" -ForegroundColor Cyan
     if (-not $personasGiven) {
         $personas = @(Read-PersonaChoice $knownPersonas $personas)
         $personasKnown = $true
     }
-    $answers.harden = Ask 'Debloat and harden Windows (preinstalled apps, telemetry, ads, Copilot/Recall, Start menu, taskbar, security)?' $answers.harden
-    if ($answers.harden) {
+    Write-Host '  Hardening: none leaves Windows alone; standard removes preinstalled apps, telemetry, ads,'
+    Write-Host '  Copilot/Recall and clutter and tightens security; aggressive also removes every store app'
+    Write-Host '  outside an allowlist and Edge, cuts background services and startup apps, and sets'
+    Write-Host '  Start/taskbar pins and Brave as the default browser, and saves battery hard when unplugged.'
+    $answers.hardenLevel = Read-Choice -Question 'How hard should Windows be debloated and hardened?' -Choices $levels -Default $answers.hardenLevel
+    if ($answers.hardenLevel -ne 'none') {
         $answers.keepOneDrive = Ask 'Keep OneDrive?' $answers.keepOneDrive
         $answers.keepXbox = Ask 'Keep the Xbox app and Game Bar?' $answers.keepXbox
         $answers.taskbarLeft = Ask 'Move the taskbar icons to the left?' $answers.taskbarLeft
     }
+    if ($answers.hardenLevel -eq 'aggressive') {
+        $answers.keepPrinting = Ask 'Keep printing and scanning?' $answers.keepPrinting
+        $answers.keepBluetooth = Ask 'Keep Bluetooth?' $answers.keepBluetooth
+        $answers.keepHello = Ask 'Keep Windows Hello (face/fingerprint sign-in)?' $answers.keepHello
+        $answers.keepRemote = Ask 'Keep Remote Desktop, file sharing and mobile hotspot?' $answers.keepRemote
+    }
     Write-Host ''
 }
-if (-not $ListPackages -and ($Setup -or $missing -or $personasGiven -or ($interactive -and $personasKnown -and -not $personasSaved))) {
+if (-not $listOnly -and ($Setup -or $missing -or $personasGiven -or ($interactive -and $personasKnown -and -not $personasSaved))) {
     New-Item -ItemType Directory -Force -Path $StateDir | Out-Null
     # Without a personas answer the file omits it, so a later run with a terminal asks.
     $toSave = [ordered]@{} + $answers
@@ -198,6 +249,18 @@ if ($ListPackages) {
     $list = Resolve-PackageList -List (Get-Content -Raw $PackagesFile | ConvertFrom-Json) -Selected $personas `
         -KnownPersonas $knownPersonas -Skip $skipIds -Extra $extraIds
     $list.Sources.Packages.PackageIdentifier | Select-Object -Unique
+    return
+}
+
+# What harden.ps1 is called with, from the answers and config.json.
+function Get-HardenParameter {
+    $a = [ordered]@{ Level = $answers.hardenLevel; KeepOneDrive = $answers.keepOneDrive; KeepXbox = $answers.keepXbox; TaskbarLeft = $answers.taskbarLeft }
+    if ($answers.hardenLevel -eq 'aggressive') { $a.Keep = [string[]]@($keepGroups.Keys | Where-Object { $answers[$keepGroups[$_]] }) }
+    if ($hardenSkip) { $a.Skip = [string[]]$hardenSkip }
+    return $a
+}
+if ($ListHarden) {
+    Get-HardenParameter | ConvertTo-Json
     return
 }
 if (-not $SkipApps -and -not (Get-Command winget -ErrorAction SilentlyContinue)) {
@@ -222,6 +285,58 @@ if (-not $SkipApps) {
     }
 }
 
+# --- Configs: the same files as on Linux, linked from the repo -------------------------
+# A link to a repo file, so `git pull` updates it. Whatever was there is kept as .bak.
+function Install-ConfigLink([string]$Source, [string]$Target) {
+    if (-not (Test-Path -LiteralPath $Source)) { Write-Warning "missing in the repo: $Source"; return }
+    $item = Get-Item -LiteralPath $Target -Force -ErrorAction SilentlyContinue
+    if ($item -and $item.LinkType -eq 'SymbolicLink' -and $item.Target -eq $Source) { return }
+    if ($item) {
+        # Delete only the link: Remove-Item on a directory link would walk into its target.
+        if ($item.LinkType -and $item.PSIsContainer) { [IO.Directory]::Delete($Target) }
+        elseif ($item.LinkType) { [IO.File]::Delete($Target) }
+        else { Move-Item -LiteralPath $Target -Destination "$Target.bak" -Force }
+    }
+    New-Item -ItemType Directory -Force -Path (Split-Path $Target) | Out-Null
+    New-Item -ItemType SymbolicLink -Path $Target -Target $Source | Out-Null
+    Write-Host "  linked $Target" -ForegroundColor Green
+}
+
+# The repo on disk: this script's checkout, or a clone when it was piped through iex.
+function Get-RepoRoot {
+    if ($PSScriptRoot -and (Test-Path (Join-Path $PSScriptRoot '..\home'))) { return (Resolve-Path (Join-Path $PSScriptRoot '..')).Path }
+    $root = Join-Path $env:USERPROFILE 'dotfiles'
+    if (Test-Path (Join-Path $root 'home')) { return $root }
+    # winget just installed git; this session's PATH predates it.
+    $env:Path = [Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' + [Environment]::GetEnvironmentVariable('Path', 'User')
+    if (-not (Get-Command git -ErrorAction SilentlyContinue)) { return $null }
+    git clone --quiet $RepoUrl $root
+    if ($LASTEXITCODE -ne 0) { return $null }
+    return $root
+}
+
+if (-not $SkipConfigs -and -not $local.skipConfigs) {
+    Write-Host 'Linking config files...' -ForegroundColor Cyan
+    $repo = Get-RepoRoot
+    if (-not $repo) {
+        Write-Warning 'Config files skipped: git is not installed yet. Run this again after the apps install.'
+    } else {
+        $docs = [Environment]::GetFolderPath('MyDocuments')
+        # repo path -> where the Windows build of the tool reads it
+        $links = @(
+            @('home\nvim\.config\nvim', (Join-Path $env:LOCALAPPDATA 'nvim'))
+            @('home\starship\.config\starship.toml', (Join-Path $HOME '.config\starship.toml'))
+            @('home\lazygit\.config\lazygit\config.yml', (Join-Path $env:LOCALAPPDATA 'lazygit\config.yml'))
+            @('home\git\.config\git\config', (Join-Path $HOME '.config\git\config'))
+            @('home\git\.config\git\ignore', (Join-Path $HOME '.config\git\ignore'))
+            @('windows\home\terminal\dotfiles.json', (Join-Path $env:LOCALAPPDATA 'Microsoft\Windows Terminal\Fragments\dotfiles\dotfiles.json'))
+            @('windows\home\powershell\profile.ps1', (Join-Path $docs 'PowerShell\Microsoft.PowerShell_profile.ps1'))
+            @('windows\home\powershell\profile.ps1', (Join-Path $docs 'WindowsPowerShell\Microsoft.PowerShell_profile.ps1'))
+        )
+        foreach ($link in $links) { Install-ConfigLink (Join-Path $repo $link[0]) $link[1] }
+    }
+}
+
 # --- WSL ---------------------------------------------------------------------------
 $restartNeeded = $false
 if (-not $SkipWsl) {
@@ -241,19 +356,20 @@ if (-not $SkipWsl) {
 }
 
 # --- Debloat and harden: once, then again when harden.ps1 or the answers change ----
-if (-not $SkipHarden -and $answers.harden) {
+if (-not $SkipHarden -and $answers.hardenLevel -ne 'none') {
     $script = Get-RepoFile 'harden.ps1'
+    $data = Get-RepoFile 'harden.json'
     $sha = [Security.Cryptography.SHA256]::Create()
     $settings = @{ answers = $answers; skip = $hardenSkip } | ConvertTo-Json -Compress -Depth 4
-    $bytes = [IO.File]::ReadAllBytes($script) + [Text.Encoding]::UTF8.GetBytes($settings)
+    $bytes = [IO.File]::ReadAllBytes($script) + [IO.File]::ReadAllBytes($data) + [Text.Encoding]::UTF8.GetBytes($settings)
     $fingerprint = [BitConverter]::ToString($sha.ComputeHash($bytes)).Replace('-', '').Substring(0, 16)
     $state = Read-Json $StateFile
     if ($state -and $state.harden -eq $fingerprint -and -not $RerunHarden) {
         Write-Host 'Debloat and hardening: done earlier (rerun with -RerunHarden).' -ForegroundColor DarkGray
     } else {
         Write-Host 'Debloating and hardening Windows...' -ForegroundColor Cyan
-        $hardenArgs = @{ KeepOneDrive = $answers.keepOneDrive; KeepXbox = $answers.keepXbox; TaskbarLeft = $answers.taskbarLeft }
-        if ($hardenSkip) { $hardenArgs.Skip = [string[]]$hardenSkip }
+        $hardenArgs = Get-HardenParameter
+        $hardenArgs.DataFile = $data
         & $script @hardenArgs
         New-Item -ItemType Directory -Force -Path $StateDir | Out-Null
         @{ harden = $fingerprint; at = (Get-Date).ToString('s') } | ConvertTo-Json | Set-Content -Encoding UTF8 $StateFile
@@ -264,4 +380,4 @@ if (-not $SkipHarden -and $answers.harden) {
 if ($restartNeeded) {
     Write-Warning 'Restart Windows to finish (WSL features and hardening take effect after a restart).'
 }
-Write-Host 'Done. Next, inside WSL: see "Linux / WSL" in the README.' -ForegroundColor Green
+Write-Host 'Done. Next: open Ubuntu and follow the Linux steps in the README.' -ForegroundColor Green

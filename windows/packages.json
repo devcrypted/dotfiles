@@ -46,9 +46,6 @@
           "PackageIdentifier": "Notepad++.Notepad++"
         },
         {
-          "PackageIdentifier": "Mozilla.Firefox"
-        },
-        {
           "PackageIdentifier": "Microsoft.WSL"
         },
         {
@@ -95,19 +92,24 @@
         },
         {
           "PackageIdentifier": "VideoLAN.VLC"
-        }
-      ]
-    },
-    {
-      "SourceDetails": {
-        "Name": "msstore",
-        "Identifier": "StoreEdgeFD",
-        "Argument": "https://storeedgefd.dsx.mp.microsoft.com/v9.0",
-        "Type": "Microsoft.Rest"
-      },
-      "Packages": [
+        },
         {
-          "PackageIdentifier": "9NKSQGP7F2NH"
+          "PackageIdentifier": "ZedIndustries.Zed"
+        },
+        {
+          "PackageIdentifier": "Doist.Todoist"
+        },
+        {
+          "PackageIdentifier": "JesseDuffield.lazygit"
+        },
+        {
+          "PackageIdentifier": "MikeFarah.yq"
+        },
+        {
+          "PackageIdentifier": "dandavison.delta"
+        },
+        {
+          "PackageIdentifier": "DuongDieuPhap.ImageGlass"
         }
       ]
     }

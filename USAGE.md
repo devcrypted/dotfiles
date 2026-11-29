@@ -116,14 +116,33 @@ access, network secrets, environment variables and the two-line setup script.
 sets up WSL with Ubuntu 24.04, and debloats and hardens Windows with
 [`windows/harden.ps1`](windows/harden.ps1).
 
-The first run asks whether to debloat and harden, and whether to keep OneDrive, keep
-Xbox and move the taskbar left. The answers are saved in
-`%ProgramData%\dotfiles\profile.json`, so reruns don't ask (`-Setup` asks again).
-Hardening covers preinstalled apps and ads, telemetry, Copilot and Recall, Start menu,
-taskbar, Explorer, Edge, OneDrive, Xbox, and Defender and network security. It runs
-once, then again only when `harden.ps1` or your answers change (`-RerunHarden` forces it).
-Run it as the user whose desktop you want changed: per-user settings go to the account
-that runs it. `-SkipApps`, `-SkipWsl` and `-SkipHarden` leave a part out. Then open
+The first run asks how hard to debloat and harden (`none`, `standard` or `aggressive`),
+whether to keep OneDrive, keep Xbox and move the taskbar left, and on `aggressive` which
+device services to keep (printing, Bluetooth, Windows Hello, Remote Desktop/sharing).
+The answers are saved in `%ProgramData%\dotfiles\profile.json`, so reruns don't ask
+(`-Setup` asks again; `-ListHarden` shows what hardening would be run with).
+
+- `standard` covers preinstalled apps and ads, telemetry, Copilot and Recall, Start menu,
+  taskbar, Explorer, Edge settings, OneDrive, Xbox, and Defender and network security.
+  Power: never sleep or hibernate, the lid does nothing, the screen never turns off.
+- On battery, `aggressive` also saves power hard (plugged in stays full speed): screen
+  off after 15 minutes, no turbo, CPU capped at 80% with maximum efficiency, battery saver
+  always on, power saving for Wi-Fi, PCIe and USB, adaptive brightness. The values are
+  in `harden.json` `power`.
+- `aggressive` also removes every store and inbox app outside the allowlist in
+  [`windows/harden.json`](windows/harden.json) (the Store too; this can't be undone with
+  `-Restore`), uninstalls Edge (WebView2 stays), sets unused services to manual or
+  disabled, turns off startup apps and background store apps, pins Explorer, Terminal,
+  Brave and VS Code, applies Brave's debloat policies and makes Brave the default browser.
+
+Hardening runs once, then again only when `harden.ps1`, `harden.json` or your answers
+change (`-RerunHarden` forces it). Run it as the user whose desktop you want changed:
+per-user settings go to the account that runs it.
+
+The installer also links the same configs as on Linux (nvim, starship, lazygit, git) and
+the Windows ones in `windows/home/` (a PowerShell profile with the shell aliases and
+starship/zoxide, the Nerd Font in Windows Terminal); files it replaces are kept as `.bak`.
+`-SkipApps`, `-SkipConfigs`, `-SkipWsl` and `-SkipHarden` leave a part out. Then open
 Ubuntu and follow the Linux steps above.
 
 Pick what the machine is for with personas (the same names as on Linux, plus the
@@ -136,30 +155,32 @@ packages. The answer is asked once and saved in `profile.json`:
 .\windows\install.ps1 -ListPackages        # preview the apps; changes nothing, needs no admin
 ```
 
-Nothing is ever uninstalled: dropping a persona only stops new installs. Doppler, the
-Supabase CLI and Wrangler have no confirmed winget package, so the Windows `node` persona
-leaves them out (inside WSL the Linux `node` persona installs them).
+Nothing is ever uninstalled: dropping a persona only stops new installs. The Supabase CLI
+and Wrangler have no confirmed winget package, so the Windows `node` persona leaves them
+out (inside WSL the Linux `node` persona installs them). Store apps are never installed.
 
 Per-machine overrides go in `%ProgramData%\dotfiles\config.json` (optional, never
 committed), the Windows counterpart of `config.local.yaml`:
 
 ```json
 {
-  "skipApps": ["Docker.DockerDesktop", "9NKSQGP7F2NH"],
+  "skipApps": ["Docker.DockerDesktop", "VideoLAN.VLC"],
   "extraApps": ["Spotify.Spotify"],
-  "hardenSkip": ["security", "edge"]
+  "hardenSkip": ["security", "edge"],
+  "skipConfigs": true
 }
 ```
 
-`skipApps` leaves out IDs from `packages.json` or a persona (`9NKSQGP7F2NH` is WhatsApp from the
-Store), `extraApps` adds winget IDs for this machine only, and `hardenSkip` leaves
-`harden.ps1` sections alone (see `Get-Help .\windows\harden.ps1` for the names).
+`skipApps` leaves out IDs from `packages.json` or a persona, `extraApps` adds winget IDs
+for this machine only, `hardenSkip` leaves `harden.ps1` sections alone (see
+`Get-Help .\windows\harden.ps1` for the names), and `skipConfigs` stops the config links.
 Changing `hardenSkip` makes the next run apply hardening again.
 
 `harden.ps1` also works on its own from a clone:
 
 ```powershell
 .\windows\harden.ps1 -DryRun                    # list every change; changes nothing
+.\windows\harden.ps1 -Level aggressive -Keep bluetooth,hello -DryRun
 .\windows\harden.ps1 -Restore <undo file>       # put back the settings it changed
 ```
 

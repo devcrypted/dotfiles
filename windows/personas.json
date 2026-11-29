@@ -1,11 +1,13 @@
 {
   "node": {
-    "about": "Node.js web development (Node LTS, pnpm, Claude Code, Docker Desktop)",
+    "about": "Node.js web development (Node LTS, pnpm, Doppler CLI, Claude Code, Docker Desktop, lazydocker)",
     "packages": [
       "OpenJS.NodeJS.LTS",
       "pnpm.pnpm",
+      "Doppler.doppler",
       "Anthropic.ClaudeCode",
-      "Docker.DockerDesktop"
+      "Docker.DockerDesktop",
+      "JesseDuffield.Lazydocker"
     ]
   },
   "python": {
@@ -16,20 +18,23 @@
     ]
   },
   "k8s": {
-    "about": "Kubernetes and infrastructure (kubectl, kind, Helm, Terraform, Docker Desktop)",
+    "about": "Kubernetes and infrastructure (kubectl, kind, Helm, Terraform, Docker Desktop, lazydocker)",
     "packages": [
       "Kubernetes.kubectl",
       "Kubernetes.kind",
       "Helm.Helm",
       "Hashicorp.Terraform",
-      "Docker.DockerDesktop"
+      "Docker.DockerDesktop",
+      "JesseDuffield.Lazydocker"
     ]
   },
   "ai": {
-    "about": "AI coding agents (Claude Code, opencode)",
+    "about": "AI coding agents (Claude Code, opencode, herdr, Jan)",
     "packages": [
       "Anthropic.ClaudeCode",
-      "SST.opencode"
+      "SST.opencode",
+      "Herdr.Herdr.Preview",
+      "Jan.Jan"
     ]
   },
   "azure": {

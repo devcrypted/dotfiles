@@ -167,16 +167,16 @@
   "windows": {
     "personas": {
       "node": {
-        "about": "Node.js web development (Node LTS, pnpm, Claude Code, Docker Desktop)"
+        "about": "Node.js web development (Node LTS, pnpm, Doppler CLI, Claude Code, Docker Desktop, lazydocker)"
       },
       "python": {
         "about": "Python development (Python 3.13, uv)"
       },
       "k8s": {
-        "about": "Kubernetes and infrastructure (kubectl, kind, Helm, Terraform, Docker Desktop)"
+        "about": "Kubernetes and infrastructure (kubectl, kind, Helm, Terraform, Docker Desktop, lazydocker)"
       },
       "ai": {
-        "about": "AI coding agents (Claude Code, opencode)"
+        "about": "AI coding agents (Claude Code, opencode, herdr, Jan)"
       },
       "azure": {
         "about": "Azure administration (Azure CLI)"

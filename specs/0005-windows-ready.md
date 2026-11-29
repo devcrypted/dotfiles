@@ -1,6 +1,6 @@
 # 0005: Windows ready to work
 
-Status: approved
+Status: done
 
 ## Why
 

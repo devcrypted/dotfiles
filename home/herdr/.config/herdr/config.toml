@@ -21,3 +21,21 @@ delivery = "system"
 
 [ui]
 status_indicators = "symbols"
+# Agent list as an attention queue: blocked/idle agents first.
+agent_panel_sort = "priority"
+# Ctrl+B then B fully hides the sidebar (default "compact" leaves a narrow rail).
+sidebar_collapsed_mode = "hidden"
+
+# Header (tab bar): hidden with a single tab, no name prompt for new tabs,
+# git branch of the focused pane on the right, window title shows workspace and tab.
+hide_tab_bar_when_single_tab = true
+prompt_new_tab_name = false
+window_title = "{workspace}: {tab}"
+tab_bar_right = [
+  { type = "zoom" },
+  { type = "command", command = "git branch --show-current 2>/dev/null", interval_seconds = 3, timeout_seconds = 2 },
+]
+
+# Sidebar agent rows also show what the agent is doing (its terminal title).
+[ui.sidebar.agents]
+rows = [["state_icon", "workspace", "tab"], ["terminal_title_stripped"], ["agent"]]

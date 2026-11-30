@@ -2,7 +2,7 @@
 onboarding = false
 
 [theme]
-name = "tokyo-night"
+name = "vesper"
 
 auto_switch = false
 [[keys.command]]

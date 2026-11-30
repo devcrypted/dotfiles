@@ -2,7 +2,7 @@
 onboarding = false
 
 [theme]
-name = "vesper"
+name = "one-dark"
 
 auto_switch = false
 [[keys.command]]

@@ -1,0 +1,34 @@
+{
+  "ai-engineer": {
+    "about": "AI engineer - Python and AI coding agents, Docker, NVIDIA driver and CUDA, local LLM apps",
+    "personas": [
+      "python",
+      "ai"
+    ]
+  },
+  "devops-engineer": {
+    "about": "DevOps and cloud engineer - Kubernetes, Azure, Docker, Python scripting, VPN and infra tools",
+    "personas": [
+      "k8s",
+      "azure",
+      "devops",
+      "python"
+    ]
+  },
+  "fullstack-developer": {
+    "about": "Full-stack web developer - Node.js and Python toolsets, Docker, editors and browser",
+    "personas": [
+      "node",
+      "python"
+    ]
+  },
+  "kamal": {
+    "about": "The owner's own desktop - every persona, GPU, heavy apps, Mint hardening and the saved Cinnamon look",
+    "personas": [
+      "node",
+      "python",
+      "k8s",
+      "ai"
+    ]
+  }
+}

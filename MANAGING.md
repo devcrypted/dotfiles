@@ -151,6 +151,19 @@ and `mise` work on both. An app that can't run on one family says so with `only:
 `seed/<name>/` copies first-run files (Brave's settings) only where none exist, via `seed:` on the app.
 Verify vendor URLs before adding them: a repo's signing-key file name can differ per release.
 
+## Adding a preset
+
+A preset is data only: `presets/<name>.yaml`, name in lowercase letters, digits and dashes. Copy
+`presets/_template.yaml`, edit it, and open a pull request (or keep it private in
+`~/.config/dotfiles/presets/`). It holds an `about` line, `os`, the install answers under `profile`
+(`role`, `personas`, `docker`, `gpu`, `heavy`, `skip_apps`, ...), what Windows uses under
+`windows.personas`, and any `config.yaml` key with the same shape (`packages`, `aliases`, ...).
+Not allowed, because they are personal or security-sensitive: `user`, `sudo_nopasswd`,
+`blocked_words`, `upgrade`, `swap`, `ssh`, `pre_commit`. Tests check every file in `presets/`:
+valid keys, existing apps and personas, resolves on Debian and Fedora, no personal data.
+After a change run `./install.sh catalog > web/public/catalog.json` and
+`./install.sh catalog windows-presets > windows/presets.json`; a test fails when they are stale.
+
 ## Adding a persona
 
 A persona is data only: an entry under `personas:` in `config.yaml`, no code.

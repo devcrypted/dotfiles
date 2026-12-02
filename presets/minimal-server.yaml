@@ -1,0 +1,8 @@
+about: A lean server or VM - CLI tools only, no GUI apps, Docker or GPU
+os: [linux]
+profile:
+  role: server
+  personas: []
+  docker: false
+  gpu: false
+  heavy: false

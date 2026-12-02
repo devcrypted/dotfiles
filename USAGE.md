@@ -26,6 +26,28 @@ with flags:
 curl -fsSL https://dot.kamal.sh | bash -s -- --role server --persona node,ai -y
 ```
 
+### Presets
+
+A preset is a ready-made starting profile in `presets/<name>.yaml`: the shipped ones are `kamal`
+(the owner's own), `minimal-server`, `fullstack-developer`, `ai-engineer` and `devops-engineer`. On
+a first run with a terminal the installer lists them next to *Customize*; after you pick one it asks
+only what the preset leaves open, then your git name and email, then "Change anything?".
+
+```bash
+./install.sh --preset fullstack-developer            # pick one by name
+./install.sh --preset ./my-preset.yaml               # or from a file
+./install.sh --preset fullstack-developer -y         # no questions at all
+./install.sh --preset fullstack-developer --persona node,k8s   # flags win over the preset
+./install.sh --preset none                           # leave the preset behind
+```
+
+A preset sits between `config.yaml` and your own answers: `config.yaml` < preset < `profile.yaml`
+< `config.local.yaml`. `profile.yaml` keeps the preset's name and only the answers that differ
+from it, so improving a preset (`git pull`) reaches your machine and your own choices are never
+overwritten. Private presets go in `~/.config/dotfiles/presets/`. On Windows:
+`windows\install.ps1 -Preset fullstack-developer` (its personas; `-Persona` still wins). To write
+or share one, see [MANAGING.md](MANAGING.md#adding-a-preset).
+
 ### Personas
 
 A persona is a named toolset in `config.yaml`. Every machine gets the base (shell, git,

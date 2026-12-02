@@ -1,0 +1,29 @@
+# Copy this file to presets/<name>.yaml (lowercase letters, digits, dashes), edit it, and open a
+# pull request. Or keep it private in ~/.config/dotfiles/presets/ (no pull request needed).
+# Use it with: ./install.sh --preset <name>      (or --preset ./path/to/file.yaml)
+#
+# A preset is a starting point. It sits on top of config.yaml and below this machine's own answers
+# (profile.yaml) and config.local.yaml, so nothing you customize is lost when a preset changes.
+# It must hold nothing personal: your git name and email are asked on each machine.
+# Not allowed here: user, sudo_nopasswd, blocked_words, upgrade, swap, ssh, pre_commit.
+
+about: One line shown in the picker and on dot.kamal.sh
+os: [linux] # installers that can use it: linux (Mint, Ubuntu, Debian, Fedora, WSL), windows
+
+# Answers to the install questions. Anything left out is asked (or detected) on the machine.
+profile:
+  role: desktop # desktop | server
+  personas: [] # toolsets: see `personas` in config.yaml
+  docker: true
+  gpu: false # NVIDIA driver + CUDA; only used when such a GPU is present
+  heavy: false # apps marked `when: [heavy]`
+  skip_apps: [] # apps from `apps` in config.yaml to leave out
+
+# What the Windows installer uses (names from windows/personas.json). Only if `os` has windows.
+# windows: {personas: []}
+
+# Anything else is a config.yaml key with the same shape: packages, tools, apps, personas,
+# modules, aliases, env, path, fonts, shells, prompt, docker, nvidia, apt_repos, dnf_repos,
+# seeds, cinnamon, harden. Example:
+# packages: [jq]
+# aliases: {gs: git status}

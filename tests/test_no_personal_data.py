@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-ROOTS = ("home", "seed", "desktop")
+ROOTS = ("home", "seed", "desktop", "presets")
 # Example addresses, and the IDs of Cinnamon applets (name@author-domain), which look like email.
 ALLOWED_EMAILS = re.compile(
     r"@(example\.(com|org)|users\.noreply\.github\.com|cinnamon\.org|feuerfuchs\.eu)$"

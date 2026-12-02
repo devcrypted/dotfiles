@@ -20,15 +20,18 @@ minutes, so a push is live within that time; nothing here needs redeploying.
 A static page, no build step and no outside requests (fonts are self-hosted, see
 `public/fonts/`; CSP is set in `worker.js`). A visitor picks a role, toolsets and apps
 and gets a command such as
-`curl -fsSL https://dot.kamal.sh | bash -s -- --role server --personas node --skip-apps jan`.
+`curl -fsSL https://dot.kamal.sh | bash -s -- --preset fullstack-developer --role server`.
 Nothing is stored or sent; names come only from `public/catalog.json`.
 
+- Step 1 is the preset picker (`presets/` in the repo); the command is `--preset NAME` plus only the
+  flags that differ, so a preset keeps improving after someone copied the command. Look: terminal-native,
+  dark with a light theme for `prefers-color-scheme: light`; keyboard-only works, reduced motion is respected.
 - `catalog.json` is generated: `./install.sh catalog > web/public/catalog.json`
   (a test fails when it is stale). Add an app or persona in `config.yaml` (with `about:`),
   regenerate, redeploy.
 - `logic.js` builds the commands; `app.js` draws the page. Tests: `node --test web/public/logic.test.mjs web/worker.test.mjs`.
 - Preview locally: `cd web && wrangler dev`.
-- Fonts: Instrument Serif and JetBrains Mono, both SIL Open Font License 1.1, via Fontsource.
+- Font: JetBrains Mono, SIL Open Font License 1.1, via Fontsource (body text uses the system font).
 
 ## Deploy
 

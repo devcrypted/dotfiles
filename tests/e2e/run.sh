@@ -128,4 +128,20 @@ install
 expect '^Done: 0 changed'
 pass "adopt brings a new config under management"
 
+# A preset (here from the user's own folder): chosen by flag, kept in profile.yaml, applied by the plan.
+mkdir -p ~/.config/dotfiles/presets
+cat >~/.config/dotfiles/presets/e2e-other.yaml <<'YAML'
+about: End-to-end preset
+profile: {role: server, personas: [other], docker: false, gpu: false, heavy: false}
+YAML
+./install.sh --config "$cfg" plan --preset e2e-other -y | tee /tmp/out
+grep -q '^preset: e2e-other' /tmp/profile.yaml || fail "the preset was not saved in profile.yaml"
+! grep -qE '^  (role|personas):' /tmp/profile.yaml || fail "answers equal to the preset were saved too"
+expect 'toilet|bb|cmatrix' # the preset's persona is now selected
+./install.sh --config "$cfg" plan --preset none -y >/dev/null
+! grep -q '^preset:' /tmp/profile.yaml || fail "--preset none did not clear the preset"
+./install.sh --config "$cfg" plan --preset nope -y >/tmp/out 2>&1 || true
+expect "no preset 'nope'"
+pass "presets: chosen by flag, saved as a name, cleared again"
+
 echo "All end-to-end checks passed."

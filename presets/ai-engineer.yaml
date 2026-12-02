@@ -1,0 +1,11 @@
+about: AI engineer - Python and AI coding agents, Docker, NVIDIA driver and CUDA, local LLM apps
+os: [linux, windows]
+profile:
+  role: desktop
+  personas: [python, ai]
+  docker: true
+  gpu: true
+  heavy: true
+  skip_apps: [openrgb, whatsie, todoist]
+windows:
+  personas: [python, ai]

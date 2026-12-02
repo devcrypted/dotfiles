@@ -1,0 +1,12 @@
+about: The owner's own desktop - every persona, GPU, heavy apps, Mint hardening and the saved Cinnamon look
+os: [linux, windows]
+profile:
+  role: desktop
+  personas: [node, python, k8s, ai]
+  docker: true
+  gpu: true
+  heavy: true
+  harden: standard
+  cinnamon: true
+windows:
+  personas: [node, python, k8s, ai]

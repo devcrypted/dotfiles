@@ -1,0 +1,11 @@
+about: DevOps and cloud engineer - Kubernetes, Azure, Docker, Python scripting, VPN and infra tools
+os: [linux, windows]
+profile:
+  role: desktop
+  personas: [k8s, azure, python]
+  docker: true
+  gpu: false
+  heavy: false
+  skip_apps: [openrgb, whatsie, todoist]
+windows:
+  personas: [k8s, azure, devops, python]

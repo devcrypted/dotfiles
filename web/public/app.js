@@ -1,4 +1,4 @@
-import { buildLinux, buildWindows, defaults, dockerOn, visibleApps } from "./logic.js";
+import { buildLinux, buildWindows, customized, defaults, dockerOn, fromPreset, presetsFor, visibleApps } from "./logic.js";
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => {
@@ -7,27 +7,53 @@ const el = (tag, props = {}, ...kids) => {
   return node;
 };
 
-const state = { os: "linux", plan: false, linux: defaults(), windows: [] };
+const EMPTY = "";
+const state = { os: "linux", plan: false, linux: defaults(), windows: { preset: EMPTY, personas: [] } };
 let catalog;
+let command = "";
 
 const ROLES = [["desktop", "Desktop"], ["server", "Server"]];
 const HARDEN = [["none", "Off"], ["standard", "Standard"], ["aggressive", "Aggressive"]];
+const sameSet = (a, b) => a.length === b.length && a.every((x) => b.includes(x));
 
-function segmented(host, options, value, onPick) {
+/** Native radios: arrow keys, one tab stop and screen-reader semantics come for free. */
+function radios(host, name, options, value, onPick) {
+  host.setAttribute("role", "radiogroup");
   host.replaceChildren(
     ...options.map(([val, text]) => {
-      const b = el("button", { type: "button", textContent: text, role: "radio" });
-      b.setAttribute("aria-checked", String(val === value));
-      b.onclick = () => onPick(val);
-      return b;
+      const input = el("input", { type: "radio", name, value: val, checked: val === value });
+      input.dataset.key = `${name}:${val}`;
+      input.onchange = () => onPick(val);
+      return el("label", {}, input, el("span", { textContent: text }));
     }),
   );
 }
 
-function chips(host, personas, selected, onToggle, dockerNote) {
+function presetCards(os, selected, onPick) {
+  const names = presetsFor(catalog, os);
+  const cards = [[EMPTY, "start empty", "Answer every choice yourself.", []], ...names.map((n) => {
+    const p = catalog.presets[n];
+    return [n, n, p.about, os === "windows" ? p.windows : (p.profile.personas ?? [])];
+  })];
+  $("presets").setAttribute("role", "radiogroup");
+  $("presets").setAttribute("aria-label", "Preset");
+  $("presets").replaceChildren(
+    ...cards.map(([value, title, about, tags]) => {
+      const input = el("input", { type: "radio", name: `preset-${os}`, value, checked: value === selected });
+      input.dataset.key = `preset:${value}`;
+      input.onchange = () => onPick(value);
+      const body = el("span", { className: "preset-body" }, el("b", { textContent: title }), el("span", { textContent: about }),
+        el("span", { className: "tags" }, ...tags.map((t) => el("span", { className: "tag", textContent: t }))));
+      return el("label", { className: "preset" }, input, body);
+    }),
+  );
+}
+
+function chips(host, personas, selected, onToggle, dockerNote, key) {
   host.replaceChildren(
     ...Object.entries(personas).map(([name, p]) => {
       const input = el("input", { type: "checkbox", checked: selected.includes(name) });
+      input.dataset.key = `${key}:${name}`;
       input.onchange = () => onToggle(name, input.checked);
       const tag = dockerNote && p.docker ? el("span", { className: "tag", textContent: "docker" }) : "";
       return el("label", { className: "chip" }, input, el("span", { className: "chip-body" }, el("b", { textContent: name }), el("small", { textContent: p.about }), tag));
@@ -37,8 +63,13 @@ function chips(host, personas, selected, onToggle, dockerNote) {
 
 function renderLinux() {
   const c = state.linux;
-  segmented($("role"), ROLES, c.role, (v) => { c.role = v; if (v === "server") c.heavy = false; render(); });
-  segmented($("harden"), HARDEN, c.harden, (v) => { c.harden = v; render(); });
+  const pick = (patch) => { Object.assign(c, patch); render(); };
+  presetCards("linux", c.preset ?? EMPTY, (name) => {
+    state.linux = name ? fromPreset(catalog, name) : defaults();
+    render();
+  });
+  radios($("role"), "role", ROLES, c.role, (v) => pick({ role: v, ...(v === "server" ? { heavy: false } : {}) }));
+  radios($("harden"), "harden", HARDEN, c.harden, (v) => pick({ harden: v }));
 
   const forced = dockerOn(catalog, { ...c, docker: false }) && !c.docker;
   const rows = [
@@ -50,22 +81,24 @@ function renderLinux() {
     ...rows.map(([key, title, sub]) => {
       const on = key === "docker" ? dockerOn(catalog, c) : c[key];
       const input = el("input", { type: "checkbox", checked: on, disabled: key === "docker" && forced });
-      input.onchange = () => { c[key] = input.checked; render(); };
+      input.dataset.key = `switch:${key}`;
+      input.setAttribute("role", "switch");
+      input.onchange = () => pick({ [key]: input.checked });
       return el("label", { className: "switch" }, el("span", { className: "switch-text" }, el("b", { textContent: title }), el("small", { textContent: sub })), input, el("i", { className: "track", ariaHidden: "true" }));
     }),
   );
 
   chips($("personas-linux"), catalog.linux.personas, c.personas, (name, on) => {
-    c.personas = on ? [...c.personas, name] : c.personas.filter((n) => n !== name);
-    render();
-  }, true);
+    pick({ personas: on ? [...c.personas, name] : c.personas.filter((n) => n !== name) });
+  }, true, "persona");
 
   const apps = visibleApps(catalog, c);
   $("app-count").textContent = `${apps.filter((a) => !c.skip.includes(a.name)).length} of ${apps.length}`;
   $("apps").replaceChildren(
     ...apps.map((a) => {
       const input = el("input", { type: "checkbox", checked: !c.skip.includes(a.name) });
-      input.onchange = () => { c.skip = input.checked ? c.skip.filter((n) => n !== a.name) : [...c.skip, a.name]; render(); };
+      input.dataset.key = `app:${a.name}`;
+      input.onchange = () => pick({ skip: input.checked ? c.skip.filter((n) => n !== a.name) : [...c.skip, a.name] });
       const tags = a.when.filter((w) => ["desktop", "heavy", "gpu", "docker"].includes(w)).map((w) => el("span", { className: "tag", textContent: w }));
       return el("li", {}, el("label", { className: "app" }, input, el("span", { className: "box", ariaHidden: "true" }), el("span", { className: "app-body" }, el("b", { textContent: a.name }), el("small", { textContent: a.about })), el("span", { className: "tags" }, ...tags)));
     }),
@@ -73,13 +106,33 @@ function renderLinux() {
 }
 
 function renderWindows() {
-  chips($("personas-windows"), catalog.windows.personas, state.windows, (name, on) => {
-    state.windows = on ? [...state.windows, name] : state.windows.filter((n) => n !== name);
+  const w = state.windows;
+  presetCards("windows", w.preset, (name) => {
+    state.windows = { preset: name, personas: name ? [...catalog.presets[name].windows] : [] };
     render();
-  }, false);
+  });
+  chips($("personas-windows"), catalog.windows.personas, w.personas, (name, on) => {
+    w.personas = on ? [...w.personas, name] : w.personas.filter((n) => n !== name);
+    render();
+  }, false, "wpersona");
+}
+
+const TAKES_VALUE = new Set(["--preset", "--role", "--personas", "--harden", "--skip-apps", "-Preset", "-Persona"]);
+
+/** Colour the command by role; the text itself (what is copied) is untouched. */
+function paint(host, text) {
+  let value = false;
+  const parts = text.split(" ").map((token, i) => {
+    const flag = /^--?[A-Za-z]/.test(token);
+    const cls = i === 0 ? "c" : flag ? "f" : value ? "v" : "p";
+    value = TAKES_VALUE.has(token);
+    return [cls, token];
+  });
+  host.replaceChildren(...parts.flatMap(([cls, token], i) => [i ? " " : "", el("span", { className: cls, textContent: token })]));
 }
 
 function render() {
+  const keep = document.activeElement?.dataset?.key;
   const linux = state.os === "linux";
   for (const os of ["linux", "windows"]) {
     $(`tab-${os}`).setAttribute("aria-selected", String(state.os === os));
@@ -87,24 +140,31 @@ function render() {
     $(`panel-${os}`).hidden = state.os !== os;
   }
   $("shell-name").textContent = linux ? "bash" : "powershell";
+  let changed = false;
   if (linux) {
     renderLinux();
-    $("cmd").textContent = buildLinux(catalog, state.linux, { plan: state.plan });
     const c = state.linux;
-    const apps = visibleApps(catalog, c).length - visibleApps(catalog, c).filter((a) => c.skip.includes(a.name)).length;
-    $("summary").textContent = `${c.role}, ${c.personas.length || "no"} toolset${c.personas.length === 1 ? "" : "s"}, ${apps} apps`;
+    command = buildLinux(catalog, c, { plan: state.plan });
+    changed = customized(catalog, c);
+    const apps = visibleApps(catalog, c).filter((a) => !c.skip.includes(a.name)).length;
+    $("summary").textContent = `${c.preset || "custom"} · ${c.role} · ${c.personas.length || "no"} toolset${c.personas.length === 1 ? "" : "s"} · ${apps} apps`;
   } else {
     renderWindows();
-    $("cmd").textContent = buildWindows(catalog, state.windows, { plan: state.plan });
-    $("summary").textContent = `${state.windows.length || "no"} toolset${state.windows.length === 1 ? "" : "s"} on top of the base apps`;
+    const w = state.windows;
+    command = buildWindows(catalog, w.personas, { plan: state.plan, preset: w.preset });
+    changed = Boolean(w.preset) && !sameSet(w.personas, catalog.presets[w.preset].windows);
+    $("summary").textContent = `${w.preset || "custom"} · ${w.personas.length || "no"} toolset${w.personas.length === 1 ? "" : "s"} on top of the base apps`;
   }
+  $("badge").hidden = !changed;
+  $("preset-state").textContent = changed ? "customized" : "";
+  paint($("cmd"), command);
+  if (keep) document.querySelector(`[data-key="${CSS.escape(keep)}"]`)?.focus({ preventScroll: true });
 }
 
 async function copy() {
   const btn = $("copy");
-  const text = $("cmd").textContent;
   try {
-    await navigator.clipboard.writeText(text);
+    await navigator.clipboard.writeText(command);
   } catch {
     const range = document.createRange();
     range.selectNodeContents($("cmd"));
@@ -125,6 +185,9 @@ async function main() {
     $("cmd").textContent = "Could not load the catalogue. Reload, or use: curl -fsSL https://dot.kamal.sh | bash";
     return;
   }
+  // Start from a ready-made preset: most people want one of them.
+  const first = presetsFor(catalog, "linux").includes("fullstack-developer") ? "fullstack-developer" : EMPTY;
+  if (first) state.linux = fromPreset(catalog, first);
   for (const os of ["linux", "windows"]) {
     $(`tab-${os}`).onclick = () => { state.os = os; render(); };
   }

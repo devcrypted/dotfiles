@@ -28,7 +28,7 @@ run changes nothing.
    versions for user software in Python. Before adding a helper, search for one
    (`rg -n "def " dotkit/`). Docs link to the one place a fact lives instead of repeating it.
 5. **Data edits need no spec:** adding or changing an app, tool, package, persona, alias,
-   module or config file. Add software with the `add-app` skill.
+   module, preset or config file. Add software with the `add-app` skill.
 6. **Nothing is forced on a machine.** Every behaviour must be switchable per machine in
    the profile or `config.local.yaml`.
 
@@ -43,6 +43,7 @@ run changes nothing.
 | `dotkit/onboard.py` | First-run questions; writes `profile.yaml`. |
 | `dotkit/cli.py` | Commands: `apply`, `plan`, `status`, `upgrade`, `reinstall`, `setup`, `cloud`, `adopt`. |
 | `dotkit/tasks/` | One file per task; run order in `tasks/__init__.py`. `plan()` must not change anything. |
+| `presets/<name>.yaml` | Shareable base profiles layered between `config.yaml` and `profile.yaml`; no personal data (a test enforces it). `windows/presets.json` and `web/public/catalog.json` are generated from them. `dotkit/presets.py` is the loader. |
 | `home/<module>/` | Config files symlinked into `$HOME`. |
 | `seed/<name>/` | Files copied into `$HOME` only where absent (apps that rewrite their config, e.g. Brave). |
 | `dotkit/pm.py`, `apt.py`, `dnf.py` | The package-manager interface and its two backends; tasks use `ctx.pm`, never apt or dnf directly. |

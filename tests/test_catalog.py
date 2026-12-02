@@ -63,3 +63,52 @@ def test_catalog_command_prints_the_same_json():
 @pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
 def test_page_logic():
     subprocess.run(["node", "--test", "web/public/logic.test.mjs", "web/worker.test.mjs"], check=True)
+
+
+def test_catalog_lists_the_presets_with_their_answers():
+    data = build(Path())["presets"]
+    assert {"kamal", "minimal-server", "fullstack-developer", "ai-engineer", "devops-engineer"} <= set(data)
+    fullstack = data["fullstack-developer"]
+    assert fullstack["about"] and fullstack["os"] == ["linux", "windows"]
+    assert fullstack["profile"]["personas"] == ["node", "python"]
+    assert fullstack["windows"] == ["node", "python"]
+    assert data["minimal-server"]["os"] == ["linux"] and data["minimal-server"]["windows"] == []
+    for name in data:
+        assert NAME.match(name), name
+
+
+def test_the_catalog_presets_hold_only_the_profile_answers_the_page_needs():
+    for name, p in build(Path())["presets"].items():
+        assert set(p) == {"about", "os", "profile", "windows"}, name
+        assert set(p["profile"]) <= {
+            "role",
+            "personas",
+            "docker",
+            "gpu",
+            "heavy",
+            "skip_apps",
+            "harden",
+            "cinnamon",
+        }
+
+
+WINDOWS_PRESETS = Path("windows/presets.json")
+
+
+def test_windows_presets_json_is_current_and_lists_only_windows_presets():
+    from dotkit.catalog import windows_presets
+
+    data = windows_presets(Path())
+    assert "minimal-server" not in data and data["fullstack-developer"]["personas"] == ["node", "python"]
+    assert json.loads(WINDOWS_PRESETS.read_text()) == data, (
+        "run: ./install.sh catalog windows-presets > windows/presets.json"
+    )
+
+
+def test_catalog_windows_presets_command_prints_the_same_json():
+    from dotkit.catalog import windows_presets
+
+    out = subprocess.run(
+        ["python3", "-m", "dotkit", "catalog", "windows-presets"], capture_output=True, text=True, check=True
+    ).stdout
+    assert json.loads(out) == windows_presets(Path())

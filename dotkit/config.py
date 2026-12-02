@@ -250,6 +250,7 @@ class Config:
     apps: dict[str, App] = field(default_factory=dict)
     personas: dict[str, Persona] = field(default_factory=dict)
     profile: Profile | None = None
+    preset: str = ""  # name of the preset layered in (set by load(), never in a file)
 
     @property
     def enabled_modules(self) -> tuple[str, ...]:
@@ -263,25 +264,52 @@ def load(
     *,
     home_dir: Path | None = None,
     profile: Path | None = None,
+    preset: Any = None,
 ) -> Config:
-    """Read ``base``, deep-merge ``profile`` and then ``overlay`` when they exist, and
-    validate the result.
+    """Read ``base``, deep-merge ``preset``, ``profile`` and then ``overlay``, and validate
+    the result. Later layers win: config.yaml < preset < profile.yaml < the overlay.
 
+    ``preset`` is a ``presets.Preset`` (its ``overlay`` and ``profile`` are merged in).
     ``home_dir`` is the repo's ``home/`` directory; when given, module names are
     checked against it.
     """
     data = _read(base)
     sources = [base.name]
+    if preset is not None:
+        layer = dict(preset.overlay)
+        if preset.profile:
+            layer["profile"] = dict(preset.profile)
+        data = merge(data, layer)
+        sources.append(f"preset {preset.name}")
     for extra in (profile, overlay):
         if extra is not None and extra.exists():
-            data = merge(data, _read(extra))
+            layer = _read(extra)
+            if extra is profile:
+                layer.pop("preset", None)  # which preset: the CLI reads it, it isn't config
+            data = merge(data, layer)
             sources.append(extra.name)
     try:
         config = _convert(Config, data, "")
         _check(config, home_dir)
+        if preset is not None:
+            _check_preset_answers(preset, config)
     except ConfigError as exc:
         raise ConfigError(f"{' + '.join(sources)}: {exc}") from None
-    return config
+    return replace(config, preset=preset.name) if preset is not None else config
+
+
+def _check_preset_answers(preset: Any, config: Config) -> None:
+    """The personas and apps a preset's profile names must exist (the preset's own values)."""
+    for name in preset.profile.get("personas", ()):
+        if name not in config.personas:
+            raise ConfigError(
+                f"preset {preset.name}: no such persona {name!r} (available: {', '.join(config.personas)})"
+            )
+    for name in preset.profile.get("skip_apps", ()):
+        if name not in config.apps:
+            raise ConfigError(
+                f"preset {preset.name}: no such app {name!r} (available: {', '.join(config.apps)})"
+            )
 
 
 def names_for(packages: Iterable[Package], family: str) -> list[str]:

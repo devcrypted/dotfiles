@@ -47,6 +47,9 @@ in the public `config.yaml`:
 | Debloat and harden? | `standard`; only asked on Linux Mint (elsewhere `none`) | `standard`, `aggressive` or `none` for the `harden` task. |
 | Apply the saved Cinnamon desktop? | yes; only asked on a Linux Mint Cinnamon desktop (elsewhere no) | The `cinnamon` task. No leaves the desktop exactly as it is. |
 
+A preset (`--preset NAME`, see [USAGE.md](USAGE.md#presets)) answers some of these in advance; those are
+not asked again, and `profile.yaml` keeps `preset:` plus only the answers that differ from it.
+
 `./install.sh setup` asks again with the saved answers as defaults. When a newer version of
 this repo adds a question, the next run asks only that one and keeps the other answers. Flags answer
 without asking and are saved too: `--role desktop|server`, `--persona node,k8s` (`none` clears), `--gpu`/`--no-gpu`,

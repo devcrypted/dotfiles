@@ -10,7 +10,8 @@ import json
 from pathlib import Path
 from typing import get_args
 
-from .config import App, HardenLevel, load, names_for
+from . import presets
+from .config import App, ConfigError, HardenLevel, load, names_for
 
 FAMILIES = ("debian", "fedora")
 
@@ -40,8 +41,28 @@ def build(repo: Path) -> dict[str, object]:
             },
         },
         "windows": {"personas": {name: {"about": p["about"]} for name, p in windows.items()}},
+        "presets": {
+            name: {
+                "about": p.about,
+                "os": list(p.os),
+                "profile": p.profile,
+                "windows": list(p.windows_personas),
+            }
+            for name, p in presets.available([repo / "presets"]).items()
+        },
     }
 
 
-def dump(repo: Path) -> str:
-    return json.dumps(build(repo), indent=2, ensure_ascii=False) + "\n"
+def windows_presets(repo: Path) -> dict[str, object]:
+    """What windows/install.ps1 -Preset reads: the presets that support Windows, with their personas."""
+    return {
+        name: {"about": p.about, "personas": list(p.windows_personas)}
+        for name, p in presets.available([repo / "presets"], "windows").items()
+    }
+
+
+def dump(repo: Path, what: str = "web") -> str:
+    if what not in ("web", "windows-presets"):
+        raise ConfigError(f"catalog: unknown output {what!r} (web, windows-presets)")
+    data = windows_presets(repo) if what == "windows-presets" else build(repo)
+    return json.dumps(data, indent=2, ensure_ascii=False) + "\n"

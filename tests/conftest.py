@@ -39,7 +39,7 @@ def make_ctx(tmp_path: Path):
             home=home,
             state=State(home / ".local/state/dotfiles/state.json"),
             run_id="run1",
-            apt=Apt(FACTS),
+            pm=Apt(FACTS),
         )
 
     return _make

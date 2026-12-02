@@ -6,7 +6,8 @@ import pytest
 from conftest import FACTS, apply
 
 from dotkit.apt import Apt
-from dotkit.config import App, Config, Deb, Nvidia, Script
+from dotkit.config import App, Config, Deb, Nvidia, Rpm, Script
+from dotkit.dnf import Dnf
 from dotkit.system import CommandError
 from dotkit.tasks import apps, cuda
 from dotkit.tasks.apps import Apps
@@ -155,3 +156,100 @@ def test_a_running_driver_counts_as_installed(make_ctx, tmp_path, monkeypatch, l
     version.write_text(loaded + "\n")
     assert nvidia._driver_installed(make_ctx(), flavor, version) is expected
     assert nvidia._driver_installed(make_ctx(), flavor, tmp_path / "absent") is False
+
+
+# -- Fedora ------------------------------------------------------------------------------
+
+FEDORA = replace(FACTS, distro="fedora", distro_id="fedora", codename="", version="43", family="fedora")
+FEDORA_APPS = {
+    "bitwarden": App(flatpak="com.bitwarden.desktop"),
+    "vscode": App(rpm=Rpm(package="code", url={"amd64": "https://x/code.rpm"})),
+    "ghostty": App(script=Script(command="ghostty", url="https://x/install.sh", apt="g-deb", dnf="g-rpm")),
+}
+
+
+@pytest.fixture
+def fedora(make_ctx, monkeypatch):
+    monkeypatch.setattr(Dnf, "installed", staticmethod(lambda names: set()))
+    monkeypatch.setattr(Dnf, "available", staticmethod(lambda package: False))
+    monkeypatch.setattr(apps.shutil, "which", lambda name: None)
+    return replace(make_ctx(Config(apps=FEDORA_APPS)), facts=FEDORA, pm=Dnf(FEDORA))
+
+
+def test_fedora_plans_rpm_downloads_not_debs(fedora, monkeypatch):
+    _flatpak(monkeypatch)
+    assert [c.summary for c in Apps().plan(fedora)] == [
+        "add the Flathub remote",
+        "install bitwarden (flatpak com.bitwarden.desktop)",
+        "install vscode (.rpm)",
+        "install ghostty (script https://x/install.sh)",
+    ]
+
+
+def test_an_rpm_only_app_enables_the_task(make_ctx):
+    config = Config(apps={"x": App(rpm=Rpm(package="p", url={"amd64": "u"}))})
+    assert Apps().enabled(make_ctx(config))
+
+
+def test_a_missing_architecture_names_the_rpm_source(fedora, monkeypatch):
+    _flatpak(monkeypatch, remotes="flathub", installed="com.bitwarden.desktop")
+    ctx = replace(fedora, facts=replace(FEDORA, arch="arm64"))
+    Apps().plan(ctx)
+    assert any("no .rpm for arm64 in apps.vscode.rpm.url" in n for n in ctx.notes)
+
+
+def test_a_script_prefers_the_native_dnf_package_when_the_repos_have_it(fedora, monkeypatch):
+    _flatpak(monkeypatch, remotes="flathub", installed="com.bitwarden.desktop")
+    monkeypatch.setattr(Dnf, "installed", staticmethod(lambda names: set(names)))
+    monkeypatch.setattr(Dnf, "available", staticmethod(lambda package: package == "g-rpm"))
+    assert [c.summary for c in Apps().plan(fedora)] == ["install ghostty (dnf g-rpm)"]
+
+
+def test_the_rpm_is_downloaded_with_an_rpm_suffix_and_installed_by_the_package_manager(fedora, monkeypatch):
+    installed = []
+    monkeypatch.setattr(apps, "fetch", lambda url, timeout=60: b"rpm-bytes")
+    monkeypatch.setattr(Dnf, "install", lambda self, packages, reinstall=False: installed.append(packages))
+    apps.install_rpm(fedora, FEDORA_APPS["vscode"].rpm, "https://x/code.rpm")
+    [[path]] = installed
+    assert path.endswith("/code.rpm")
+
+
+def test_upgrade_reinstalls_an_rpm_no_repo_tracks(fedora, monkeypatch):
+    monkeypatch.setattr(Dnf, "installed", staticmethod(lambda names: set(names)))
+    monkeypatch.setattr(Dnf, "repo_managed", staticmethod(lambda package: False))
+    summaries = [c.summary for c in Apps().upgrade(fedora)]
+    assert "reinstall vscode from its latest .rpm (no dnf repo tracks it)" in summaries
+
+
+def test_cuda_repo_on_fedora_is_named_by_release_and_architecture(make_ctx):
+    ctx = replace(make_ctx(), facts=FEDORA)
+    assert cuda.repo_url(ctx).endswith("/repos/fedora43/x86_64")
+    assert cuda.repo_url(replace(ctx, facts=replace(FEDORA, arch="arm64"))).endswith("/repos/fedora43/sbsa")
+
+
+def test_cuda_on_fedora_mirrors_nvidias_own_repo_file(make_ctx, monkeypatch, tmp_path):
+    """NVIDIA names its signing key differently per release, so its .repo file is the source."""
+    fetched, written = [], {}
+    repo_file = b"[cuda-fedora43-x86_64]\ngpgkey=https://x/1940C73E.pub\n"
+    monkeypatch.setattr(cuda, "fetch", lambda url, timeout=60: fetched.append(url) or repo_file)
+    monkeypatch.setattr(cuda, "install_file", lambda dest, content: written.update({dest: content}))
+    monkeypatch.setattr(cuda, "YUM_REPOS", tmp_path)
+    ctx = replace(make_ctx(), facts=FEDORA, pm=Dnf(FEDORA))
+    cuda.add_repo(ctx)
+    assert fetched == [f"{cuda.REPOS}/fedora43/x86_64/cuda-fedora43.repo"]
+    assert written == {tmp_path / "cuda-fedora43.repo": repo_file}
+    (tmp_path / "cuda-fedora43.repo").write_bytes(repo_file)
+    cuda.add_repo(ctx)  # already there: nothing more is downloaded or written
+    assert len(fetched) == 1
+
+
+def test_a_script_for_the_other_family_is_never_run(fedora, monkeypatch):
+    config = Config(
+        apps={
+            "ghostty": App(
+                script=Script(command="ghostty", url="https://x/deb-only.sh", only=("debian",)),
+            )
+        }
+    )
+    _flatpak(monkeypatch, remotes="flathub", installed="")
+    assert Apps().plan(replace(fedora, config=config)) == []

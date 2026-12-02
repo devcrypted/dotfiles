@@ -14,6 +14,32 @@ export const defaults = () => ({
   skip: [],
 });
 
+/** Preset names that suit an installer ("linux" or "windows"), in the catalogue's order. */
+export const presetsFor = (catalog, os) =>
+  Object.entries(catalog.presets ?? {})
+    .filter(([name, p]) => NAME.test(name) && p.os.includes(os))
+    .map(([name]) => name);
+
+/** The answers a preset gives; anything it leaves open keeps the default. */
+export function fromPreset(catalog, name) {
+  const p = NAME.test(name) ? catalog.presets?.[name] : undefined;
+  if (!p) return defaults();
+  const { role, personas, docker, gpu, heavy, harden, skip_apps: skip } = p.profile;
+  const given = { role, personas, docker, gpu, heavy, harden, skip };
+  const picked = Object.fromEntries(Object.entries(given).filter(([, v]) => v !== undefined));
+  return { ...defaults(), ...picked, preset: name };
+}
+
+const same = (a, b) => a.length === b.length && a.every((x) => b.includes(x));
+
+/** True when the answers differ from the preset they started from. */
+export function customized(catalog, c) {
+  if (!c.preset) return false;
+  const base = fromPreset(catalog, c.preset);
+  return ["role", "docker", "gpu", "heavy", "harden"].some((k) => c[k] !== base[k]) ||
+    !same(c.personas, base.personas) || !same(c.skip, base.skip);
+}
+
 const known = (names, catalog) => names.filter((n) => NAME.test(n) && n in catalog);
 
 /** Docker is installed when asked for or when a chosen persona needs it. */
@@ -43,24 +69,50 @@ export function buildLinux(catalog, c, { plan = false, base = BASE_URL } = {}) {
   const visible = new Set(visibleApps(catalog, c).map((a) => a.name));
   const skip = known(c.skip, catalog.linux.apps).filter((n) => visible.has(n));
   const harden = catalog.linux.harden.includes(c.harden) ? c.harden : "none";
-  const args = [
-    ...(plan ? ["plan"] : []),
-    "--role",
-    c.role === "server" ? "server" : "desktop",
-    "--personas",
-    personas.length ? personas.join(",") : "none",
-    c.docker ? "--docker" : "--no-docker",
-    c.gpu ? "--gpu" : "--no-gpu",
-    c.heavy ? "--heavy" : "--no-heavy",
-    "--harden",
-    harden,
-    ...(skip.length ? ["--skip-apps", skip.join(",")] : []),
-  ];
-  return `curl -fsSL ${base} | bash -s -- ${args.join(" ")}`;
+  const role = c.role === "server" ? "server" : "desktop";
+  const start = plan ? ["plan"] : [];
+  const from = presetsFor(catalog, "linux").includes(c.preset) ? fromPreset(catalog, c.preset) : null;
+  let args;
+  if (from) {
+    // Only what differs from the preset: the preset supplies the rest, and keeps improving.
+    const b = (key, on, off) => (c[key] === from[key] ? [] : [c[key] ? on : off]);
+    const baseSkip = known(from.skip, catalog.linux.apps);
+    args = [
+      "--preset",
+      c.preset,
+      ...(role === from.role ? [] : ["--role", role]),
+      ...(same(personas, known(from.personas, catalog.linux.personas))
+        ? []
+        : ["--personas", personas.length ? personas.join(",") : "none"]),
+      ...b("docker", "--docker", "--no-docker"),
+      ...b("gpu", "--gpu", "--no-gpu"),
+      ...b("heavy", "--heavy", "--no-heavy"),
+      ...(harden === from.harden ? [] : ["--harden", harden]),
+      ...(same(skip, baseSkip) ? [] : ["--skip-apps", skip.length ? skip.join(",") : "none"]),
+    ];
+  } else {
+    args = [
+      "--role",
+      role,
+      "--personas",
+      personas.length ? personas.join(",") : "none",
+      c.docker ? "--docker" : "--no-docker",
+      c.gpu ? "--gpu" : "--no-gpu",
+      c.heavy ? "--heavy" : "--no-heavy",
+      "--harden",
+      harden,
+      ...(skip.length ? ["--skip-apps", skip.join(",")] : []),
+    ];
+  }
+  return `curl -fsSL ${base} | bash -s -- ${[...start, ...args].join(" ")}`;
 }
 
-export function buildWindows(catalog, personas, { plan = false, base = BASE_URL } = {}) {
+export function buildWindows(catalog, personas, { plan = false, base = BASE_URL, preset = "" } = {}) {
   const chosen = known(personas, catalog.windows.personas);
-  const args = ["-Persona", chosen.length ? chosen.join(",") : "none", ...(plan ? ["-ListPackages"] : [])];
-  return `& ([scriptblock]::Create((irm ${base}/windows))) ${args.join(" ")}`;
+  const usable = presetsFor(catalog, "windows").includes(preset);
+  const wanted = usable ? catalog.presets[preset].windows : [];
+  const args = usable
+    ? ["-Preset", preset, ...(same(chosen, wanted) ? [] : ["-Persona", chosen.length ? chosen.join(",") : "none"])]
+    : ["-Persona", chosen.length ? chosen.join(",") : "none"];
+  return `& ([scriptblock]::Create((irm ${base}/windows))) ${[...args, ...(plan ? ["-ListPackages"] : [])].join(" ")}`;
 }

@@ -3,7 +3,7 @@
 Instructions for AI agents (Claude Code, opencode, Cline, …) working in this repo.
 `CLAUDE.md` imports this file; edit here only.
 
-Dotfiles for Debian/Ubuntu machines (Mint, Ubuntu, Debian, WSL) plus a Windows installer.
+Dotfiles for Debian-family (Mint, Ubuntu, Debian, WSL) and Fedora machines plus a Windows installer.
 `./install.sh` bootstraps Python and runs `dotkit/`, which makes the machine match
 `config.yaml`. Every run is idempotent: it plans, applies only what differs, and a second
 run changes nothing.
@@ -28,7 +28,7 @@ run changes nothing.
    versions for user software in Python. Before adding a helper, search for one
    (`rg -n "def " dotkit/`). Docs link to the one place a fact lives instead of repeating it.
 5. **Data edits need no spec:** adding or changing an app, tool, package, persona, alias,
-   module or config file. Add software with the `add-app` skill.
+   module, preset or config file. Add software with the `add-app` skill.
 6. **Nothing is forced on a machine.** Every behaviour must be switchable per machine in
    the profile or `config.local.yaml`.
 
@@ -43,7 +43,10 @@ run changes nothing.
 | `dotkit/onboard.py` | First-run questions; writes `profile.yaml`. |
 | `dotkit/cli.py` | Commands: `apply`, `plan`, `status`, `upgrade`, `reinstall`, `setup`, `cloud`, `adopt`. |
 | `dotkit/tasks/` | One file per task; run order in `tasks/__init__.py`. `plan()` must not change anything. |
+| `presets/<name>.yaml` | Shareable base profiles layered between `config.yaml` and `profile.yaml`; no personal data (a test enforces it). `windows/presets.json` and `web/public/catalog.json` are generated from them. `dotkit/presets.py` is the loader. |
 | `home/<module>/` | Config files symlinked into `$HOME`. |
+| `seed/<name>/` | Files copied into `$HOME` only where absent (apps that rewrite their config, e.g. Brave). |
+| `dotkit/pm.py`, `apt.py`, `dnf.py` | The package-manager interface and its two backends; tasks use `ctx.pm`, never apt or dnf directly. |
 | `desktop/cinnamon/`, `scripts/mint/` | Mint desktop look and hardening. Never commit location or device IDs from dconf. `harden.sh` preview lines start with `~`; keep that. |
 | `windows/` | `install.ps1` (winget apps: `packages.json` is the base, `personas.json` the toolsets; WSL; `harden.ps1`). Persona names match `config.yaml`, plus Windows-only `devops` (tests enforce it). |
 | `web/` | Cloudflare Worker for the short install URL. `install.sh` must work piped (`curl \| bash`): everything stays inside `main()`. |
@@ -56,15 +59,15 @@ goes), `CLOUD.md`.
 
 ## Where a change goes
 
-- **Install software:** `config.yaml` only. Source order: `apt` → `apt_repo` → `deb` →
+- **Install software:** `config.yaml` only. Source order: `apt`/`dnf` → `apt_repo`/`dnf_repo` → `deb`/`rpm` →
   `mise` → `script` → `flatpak` (last resort). Details and checks: the `add-app` skill.
-  Every machine: `packages` (apt) or `tools` (mise). One kind of work: a `personas` entry.
+  Every machine: `packages` (apt/dnf; `{apt: x, dnf: y}` when the names differ) or `tools` (mise). One kind of work: a `personas` entry.
   Some machines: `apps` with `when`. GUI apps always `when: [desktop]`.
 - **New profile question:** field in `Profile` (`dotkit/config.py`), `resolve()`, the
   question in `dotkit/onboard.py`, a flag in `dotkit/cli.py`, the table in
   `FEATURES.md#machine-profile`.
 - **New task:** `MANAGING.md#adding-a-task`, plus its `FEATURES.md` row.
-- Apps the owner doesn't want: kitty (Ghostty is the terminal).
+- Apps the owner doesn't want: kitty (Ghostty is the terminal), Firefox, Thunderbird and Chrome (Brave is the browser).
 
 ## Checks (all must pass before a commit)
 

@@ -10,11 +10,11 @@ configured). Then commit. A new machine is just `git clone` + `./install.sh`.
 | --- | --- | --- |
 | Install an application only some machines get (GUI apps, heavy tools) | `apps:` in `config.yaml` | See [Adding an application](#adding-an-application). |
 | Install tools for one kind of work (a language, a cloud, a stack) | `personas:` in `config.yaml` | See [Adding a persona](#adding-a-persona). |
-| Install a system package on every machine | `packages:` in `config.yaml` | The first choice: anything in the distro archive of Ubuntu 24.04 and Debian 12. Removing the line does *not* uninstall. |
+| Install a system package on every machine | `packages:` in `config.yaml` | The first choice: anything in the distro archive of Ubuntu 24.04, Debian 12 and Fedora. Use `{apt: x, dnf: y}` when the names differ. Removing the line does *not* uninstall. |
 | Install a CLI tool on every machine that apt lacks or ships too old | `tools:` in `config.yaml` | Check the [mise registry](https://mise.jdx.dev/registry.html). Removing the line uninstalls it. |
 | Update everything | `./install.sh upgrade` | Pulls this repo, applies it, then upgrades apt packages, mise tools, flatpaks and .debs. |
 | Repair a broken install | `./install.sh reinstall <name>…` | Names from `apps`, `tools`, a persona's tools, or `packages`. |
-| Install from a vendor's apt repo | `apt_repos:` in `config.yaml` | Key URL, repo URL and the packages it provides. See the comment in `config.yaml`. |
+| Install from a vendor's apt or dnf repo | `apt_repos:` / `dnf_repos:` in `config.yaml` | Key URL, repo URL and the packages it provides. See the comment in `config.yaml`. |
 | Keep a tool's config file | `./install.sh adopt ~/.config/<tool>` | Moves it into `home/<tool>/`, links it back and enables the module. |
 | Edit a managed config file | Edit it in place (`~/.config/...`) | It's a symlink into the repo, so the change shows up in `git status`. |
 | Add an alias, env var or PATH entry | `aliases:` / `env:` / `path:` in `config.yaml` | Applies to bash, zsh and fish. |
@@ -129,16 +129,40 @@ with its flatpak).
 
 | # | Source | Use when | Updated by | Example |
 | --- | --- | --- | --- | --- |
-| 1 | `apt: [pkg, …]` | The archive of Ubuntu 24.04 *and* Debian 12 has it, in a usable version | apt | `timeshift` |
-| 2 | `apt_repo: {key, url, suite, components, packages}` | The vendor runs an apt repo | apt | `brave`, `doppler`, `claude-code` |
-| 3 | `deb: {package, url: {amd64: …, arm64: …}}` | The vendor offers a stable "latest .deb" URL | apt when the .deb adds its repo (`vscode`), else `./install.sh upgrade` refetches it (`bitwarden`) | `vscode` |
+| 1 | `apt: [pkg, …]`, `dnf: [pkg, …]` | The archive has it, in a usable version (Ubuntu 24.04 *and* Debian 12 for apt; Fedora for dnf) | apt / dnf | `timeshift` |
+| 2 | `apt_repo: {key, url, suite, components, packages}`, `dnf_repo: {key, url, packages, gpgcheck, repo_gpgcheck}` | The vendor runs an apt or dnf repo | apt / dnf | `brave`, `doppler`, `claude-code` |
+| 3 | `deb: {…}`, `rpm: {package, url: {amd64: …, arm64: …}}` | The vendor offers a stable "latest .deb" (or .rpm) URL | apt when the .deb adds its repo (`vscode`), else `./install.sh upgrade` refetches it (`bitwarden`) | `vscode` |
 | 4 | `mise: {tool: version}` | A CLI in the [mise registry](https://mise.jdx.dev/registry.html) | `./install.sh upgrade` | `lazydocker` |
-| 5 | `script: {command, url, apt}` | The vendor's own installer is the only native route; it runs unless `command` is on `PATH`. `apt` names the distro package to use instead on releases that have it | the app itself | `ghostty`, `zed` |
+| 5 | `script: {command, url, apt, dnf, only}` | The vendor's own installer is the only native route; it runs unless `command` is on `PATH`. `apt`/`dnf` name the distro package to use instead on releases that have it; `only: [debian]` keeps a one-family script off the other | the app itself | `ghostty`, `zed` |
 | 6 | `flatpak: <app id>` | Last resort: none of the above exists. The id is in the [Flathub](https://flathub.org) page URL | `./install.sh upgrade` | `todoist` |
 
-CLI tools every machine gets stay in `packages:` (apt, preferred) or `tools:` (mise).
+CLI tools every machine gets stay in `packages:` (apt/dnf, preferred) or `tools:` (mise).
 Removing an app stops it from being installed on new machines. Only its `mise` tools
 are uninstalled; apt packages, flatpaks and debs stay until you remove them by hand.
+
+## Debian family and Fedora
+
+One `config.yaml` serves both. A package is a plain name, or `{apt: x, dnf: y}` when the names
+differ (an empty `""` means that family deliberately doesn't need it; leaving one out is
+reported at the end of a run). An app needs a source for each family it should reach: the
+`apt`/`dnf`, repo and download sources belong to one family each, while `flatpak`, `script`
+and `mise` work on both. An app that can't run on one family says so with `only: [debian]` (or
+`fedora`); a test fails for an app that has neither a source nor an `only` limit.
+`seed/<name>/` copies first-run files (Brave's settings) only where none exist, via `seed:` on the app.
+Verify vendor URLs before adding them: a repo's signing-key file name can differ per release.
+
+## Adding a preset
+
+A preset is data only: `presets/<name>.yaml`, name in lowercase letters, digits and dashes. Copy
+`presets/_template.yaml`, edit it, and open a pull request (or keep it private in
+`~/.config/dotfiles/presets/`). It holds an `about` line, `os`, the install answers under `profile`
+(`role`, `personas`, `docker`, `gpu`, `heavy`, `skip_apps`, ...), what Windows uses under
+`windows.personas`, and any `config.yaml` key with the same shape (`packages`, `aliases`, ...).
+Not allowed, because they are personal or security-sensitive: `user`, `sudo_nopasswd`,
+`blocked_words`, `upgrade`, `swap`, `ssh`, `pre_commit`. Tests check every file in `presets/`:
+valid keys, existing apps and personas, resolves on Debian and Fedora, no personal data.
+After a change run `./install.sh catalog > web/public/catalog.json` and
+`./install.sh catalog windows-presets > windows/presets.json`; a test fails when they are stale.
 
 ## Adding a persona
 
@@ -192,4 +216,5 @@ docker build -f tests/e2e/Dockerfile -t dotfiles-e2e . && docker run --rm dotfil
 
 The end-to-end test installs into a fresh container, checks that a second run makes
 zero changes, then edits the config and checks that only those changes are applied.
-CI runs it on Ubuntu 24.04 and 26.04 and Debian 12 and 13.
+CI runs it on Ubuntu 24.04 and 26.04, Debian 12 and 13 and Fedora 42 and 43. Build it with `--build-arg BASE=fedora:43` to try Fedora locally.
+The test's `git reset` step discards uncommitted changes inside the image, so commit (or copy a committed clone) first.

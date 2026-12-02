@@ -16,6 +16,7 @@ from .mise import Mise
 from .nvidia import Nvidia
 from .packages import Packages
 from .repos import Repos
+from .seeds import Seeds
 from .shellenv import ShellEnv
 from .shells import Shells
 from .ssh import Ssh
@@ -36,6 +37,7 @@ TASKS: tuple[Task, ...] = (
     Mise(),
     Fonts(),
     Apps(),
+    Seeds(),  # after apps: a seed describes an installed app's first run
     Cinnamon(),  # after apps: the panel's favorites and shortcuts point at them
     Docker(),
     Nvidia(),  # after docker: the container toolkit registers itself with Docker

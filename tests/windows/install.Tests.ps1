@@ -58,6 +58,36 @@ Describe 'package selection' {
         { Get-Packages -Params @{ Persona = 'nope' } } | Should -Throw '*nope*node*'
     }
 
+    It 'installs the personas of -Preset' {
+        $ids = Get-Packages -Params @{ Preset = 'fullstack-developer' }
+        $ids | Should -Contain 'OpenJS.NodeJS.LTS'
+        $ids | Should -Contain 'astral-sh.uv'
+        $ids | Should -Not -Contain 'Kubernetes.kubectl'
+    }
+
+    It 'lets -Persona win over -Preset' {
+        $ids = Get-Packages -Params @{ Preset = 'fullstack-developer'; Persona = 'k8s' }
+        $ids | Should -Contain 'Kubernetes.kubectl'
+        $ids | Should -Not -Contain 'OpenJS.NodeJS.LTS'
+    }
+
+    It 'follows the preset saved in the profile, and a saved persona choice wins over it' {
+        (Get-Packages -Profile @{ preset = 'fullstack-developer' }) | Should -Contain 'OpenJS.NodeJS.LTS'
+        $ids = Get-Packages -Profile @{ preset = 'fullstack-developer'; personas = @('k8s') }
+        $ids | Should -Contain 'Kubernetes.kubectl'
+        $ids | Should -Not -Contain 'OpenJS.NodeJS.LTS'
+    }
+
+    It 'lets -Preset none clear a saved preset' {
+        $ids = Get-Packages -Params @{ Preset = 'none' } -Profile @{ preset = 'fullstack-developer' }
+        $ids | Should -Not -Contain 'OpenJS.NodeJS.LTS'
+    }
+
+    It 'stops with the available presets for an unknown one, or one without Windows support' {
+        { Get-Packages -Params @{ Preset = 'nope' } } | Should -Throw '*nope*fullstack-developer*'
+        { Get-Packages -Params @{ Preset = 'minimal-server' } } | Should -Throw '*minimal-server*'
+    }
+
     It 'never changes the machine: the profile file is not written' {
         Get-Packages -Params @{ Persona = 'node' } | Out-Null
         Test-Path (Join-Path $env:ProgramData 'dotfiles' 'profile.json') | Should -BeFalse

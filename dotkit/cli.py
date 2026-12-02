@@ -12,10 +12,10 @@ from pathlib import Path
 
 import yaml
 
-from . import catalog, onboard, reinstall, system
+from . import catalog, onboard, presets, reinstall, system
 from .adopt import AdoptError, adopt
-from .apt import Apt
-from .config import Config, ConfigError, Profile, load, resolve
+from .config import Config, ConfigError, Profile, gaps, load, resolve
+from .pm import package_manager
 from .state import State, fingerprint
 from .system import CommandError, Facts, UnsupportedSystem, detect, sudo
 from .tasks import TASKS, Context, Task
@@ -35,7 +35,7 @@ def main(argv: list[str] | None = None) -> int:
         return _adopt(args)
     if args.command == "catalog":
         try:
-            print(catalog.dump(REPO), end="")
+            print(catalog.dump(REPO, args.names[0] if args.names else "web"), end="")
         except ConfigError as exc:
             _error(str(exc))
             return 2
@@ -86,7 +86,7 @@ def _parse(argv: list[str] | None) -> argparse.Namespace:
         default="apply",
         choices=("apply", "plan", "status", "upgrade", "reinstall", "setup", "cloud", "adopt", "catalog"),
         help="apply changes (default), show planned changes, summarise each task, "
-        "apply and also upgrade everything installed (apt, mise tools, flatpaks, .debs), "
+        "apply and also upgrade everything installed (apt or dnf, mise tools, flatpaks, .debs and .rpms), "
         "reinstall the named apps, tools or packages, "
         "answer the machine profile questions again, set up a Claude Code cloud environment "
         "(applies cloud.yaml), adopt existing config files into the repo, "
@@ -134,6 +134,11 @@ def _parse(argv: list[str] | None) -> argparse.Namespace:
         "--cinnamon",
         action=argparse.BooleanOptionalAction,
         help="Linux Mint Cinnamon: apply the saved desktop look (desktop/cinnamon/)",
+    )
+    prof.add_argument(
+        "--preset",
+        metavar="NAME|FILE",
+        help="start from a preset in presets/ (or ~/.config/dotfiles/presets/, or a file); `none` clears it",
     )
     prof.add_argument("-y", "--yes", action="store_true", help="don't ask: use detected defaults")
     return p.parse_args(argv)
@@ -200,55 +205,118 @@ def _use_cloud_overlay(config_path: Path) -> None:
     overlay.symlink_to(os.path.relpath(cloud, overlay.parent))
 
 
+def _preset_folders() -> list[Path]:
+    """Shipped presets first; the user's own folder replaces a shipped one of the same name."""
+    return [REPO / "presets", Path.home() / ".config" / "dotfiles" / "presets"]
+
+
+def _tty(args: argparse.Namespace):
+    """The terminal to ask on, opened once; None with -y or when there is none."""
+    if not hasattr(args, "_tty"):
+        args._tty = None if args.yes else onboard.terminal()
+    return args._tty
+
+
+def _on_disk(path: Path) -> dict:
+    try:
+        data = yaml.safe_load(path.read_text()) or {}
+    except (OSError, yaml.YAMLError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _preset_ref(args: argparse.Namespace, path: Path) -> str:
+    """Which preset applies: --preset, else the picker on a first run or `setup`, else the saved one."""
+    saved = presets.saved(path)
+    if args.preset is not None:
+        return "" if args.preset == "none" else args.preset
+    first = args.command == "setup" or (
+        args.command in _ONBOARDING and not ({"profile", "preset"} & set(_on_disk(path)))
+    )
+    if first and (tty := _tty(args)):
+        options = {n: p.about for n, p in presets.available(_preset_folders(), "linux").items()}
+        if options:
+            print("\nThis machine has no profile yet." if not saved else "\nUpdating this machine's profile.")
+            return onboard.choose_preset(tty, options, saved)
+    return saved
+
+
 def _context(args: argparse.Namespace) -> Context:
     config_path = _config_path(args)
     overlay = _overlay_path(config_path)
     profile_path = config_path.with_name("profile.yaml")
-    config = load(config_path, overlay, home_dir=REPO / "home", profile=profile_path)
+    ref = _preset_ref(args, profile_path)
+    preset = presets.find(ref, _preset_folders()) if ref else None
+    config = load(config_path, overlay, home_dir=REPO / "home", profile=profile_path, preset=preset)
     facts = detect()
-    config = _profile(args, config, facts, profile_path)
+    config = _profile(args, config, facts, profile_path, preset, ref)
     home = Path.home()
-    return Context(
-        config=resolve(config, nvidia_gpu=facts.nvidia_gpu),
+    ctx = Context(
+        config=resolve(config, nvidia_gpu=facts.nvidia_gpu, family=facts.family),
         facts=facts,
         repo=REPO,
         home=home,
         state=State(home / ".local" / "state" / "dotfiles" / "state.json"),
         run_id=datetime.now().strftime("%Y%m%d-%H%M%S"),
-        apt=Apt(facts),
+        pm=package_manager(facts),
     )
+    for gap in gaps(config, facts.family, nvidia_gpu=facts.nvidia_gpu):
+        ctx.note(f"skipped {gap}")
+    return ctx
 
 
-def _profile(args: argparse.Namespace, config: Config, facts: Facts, path: Path) -> Config:
+def _profile(
+    args: argparse.Namespace,
+    config: Config,
+    facts: Facts,
+    path: Path,
+    preset: presets.Preset | None = None,
+    ref: str = "",
+) -> Config:
     """Make sure the config has a machine profile, asking for one on the first run."""
     keys = _profile_keys()
     given = {k: getattr(args, k) for k in (*keys, "skip_apps") if getattr(args, k) is not None}
-    fresh = config.profile is None
-    missing = frozenset() if fresh else _unanswered(path, keys)
-    if missing and args.command in _ONBOARDING and not given:
+    disk = _on_disk(path)
+    fresh = config.profile is None or (preset is not None and not ({"profile", "preset"} & set(disk)))
+    switched = ref != presets.saved(path)
+    from_preset = frozenset(preset.profile) if preset else frozenset()
+    own = disk.get("profile")
+    answered = from_preset | (frozenset(own) if isinstance(own, dict) else frozenset())
+    # Nothing of this machine's own on disk (a profile that comes from config.local.yaml, e.g.
+    # cloud.yaml): there is no older profile.yaml to complete.
+    has_own = isinstance(own, dict) or preset is not None
+    missing = frozenset(keys) - answered if has_own and not fresh else frozenset()
+    if missing and args.command in _ONBOARDING and not given and not switched:
         # profile.yaml predates a question: ask just that one, keep the other answers.
-        tty = onboard.terminal() if not args.yes else None
-        profile = onboard.onboard(config, facts, given={}, tty=tty, only=missing)
+        tty = _tty(args)
+        profile = onboard.onboard(config, facts, given={}, tty=tty, only=missing, answered=answered)
         if tty is None:
             # Nobody to ask (CI, no terminal, -y): use the defaults for this run only, so
             # the question is still asked the next time a terminal is attached.
             answers = ", ".join(f"{k}: {getattr(profile, k)}" for k in sorted(missing))
             print(f"note: {path.name} has no answer for {answers} (default, not saved); ./install.sh setup")
         else:
-            onboard.save(path, profile, config.user)
+            onboard.save(path, profile, config.user, preset, ref)
         return replace(config, profile=profile)
-    if not (fresh or given or args.command == "setup"):
+    if not (fresh or given or switched or args.command == "setup"):
         return config
     if fresh and args.command == "status":
         print(f"note: no {path.name} yet; showing detected defaults (./install.sh setup to choose)")
-        return replace(config, profile=onboard.onboard(config, facts, given=given, tty=None))
+        return replace(
+            config, profile=onboard.onboard(config, facts, given=given, tty=None, answered=answered)
+        )
     asking = args.command == "setup" or (fresh and args.command in _ONBOARDING)
-    tty = onboard.terminal() if asking and not args.yes else None
-    profile = onboard.onboard(config, facts, given=given, tty=tty)
+    tty = _tty(args) if asking else None
+    if tty and preset:
+        print(f"Preset {preset.name}: {preset.about}\nIts answers are not asked again.\n")
+    profile = onboard.onboard(config, facts, given=given, tty=tty, answered=answered, skip=from_preset)
     # Identity is asked with the other questions; a flags-only change keeps what is saved.
     user = onboard.identity(config, tty, onboard.git_identity()) if asking else config.user
-    onboard.save(path, profile, user)
-    if tty is None and fresh:
+    if tty and preset and not given and onboard.confirm_changes(tty):
+        again = replace(config, profile=profile)
+        profile = onboard.onboard(again, facts, given={}, tty=tty, answered=frozenset(keys))
+    onboard.save(path, profile, user, preset, ref)
+    if tty is None and fresh and not preset:
         print(f"note: wrote {path.name} from detected defaults; edit it or run ./install.sh setup")
     return replace(config, profile=profile, user=user)
 
@@ -287,7 +355,7 @@ class Runner:
         self.rerun = set(args.rerun)
         self.applying = self.command in ("apply", "upgrade")
         if self.command == "upgrade":
-            self.rerun.add("upgrade")  # the one-time apt full-upgrade task
+            self.rerun.add("upgrade")  # the one-time system full-upgrade task
         self.color = sys.stdout.isatty() and "NO_COLOR" not in os.environ
 
     def run(self, tasks: list[Task]) -> int:

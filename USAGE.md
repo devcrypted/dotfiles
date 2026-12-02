@@ -26,6 +26,28 @@ with flags:
 curl -fsSL https://dot.kamal.sh | bash -s -- --role server --persona node,ai -y
 ```
 
+### Presets
+
+A preset is a ready-made starting profile in `presets/<name>.yaml`: the shipped ones are `kamal`
+(the owner's own), `minimal-server`, `fullstack-developer`, `ai-engineer` and `devops-engineer`. On
+a first run with a terminal the installer lists them next to *Customize*; after you pick one it asks
+only what the preset leaves open, then your git name and email, then "Change anything?".
+
+```bash
+./install.sh --preset fullstack-developer            # pick one by name
+./install.sh --preset ./my-preset.yaml               # or from a file
+./install.sh --preset fullstack-developer -y         # no questions at all
+./install.sh --preset fullstack-developer --persona node,k8s   # flags win over the preset
+./install.sh --preset none                           # leave the preset behind
+```
+
+A preset sits between `config.yaml` and your own answers: `config.yaml` < preset < `profile.yaml`
+< `config.local.yaml`. `profile.yaml` keeps the preset's name and only the answers that differ
+from it, so improving a preset (`git pull`) reaches your machine and your own choices are never
+overwritten. Private presets go in `~/.config/dotfiles/presets/`. On Windows:
+`windows\install.ps1 -Preset fullstack-developer` (its personas; `-Persona` still wins). To write
+or share one, see [MANAGING.md](MANAGING.md#adding-a-preset).
+
 ### Personas
 
 A persona is a named toolset in `config.yaml`. Every machine gets the base (shell, git,
@@ -51,8 +73,8 @@ needs root, and a run with nothing to change never asks.
 | `./install.sh` | Apply everything, including pending one-time tasks |
 | `./install.sh plan` | Show every change it would make |
 | `./install.sh status` | One line per task: ok, pending, or done (one-time) |
-| `./install.sh upgrade` | Pull this repo, apply it, then upgrade everything: `apt full-upgrade`, mise tools, flatpaks and .debs no apt repo tracks |
-| `./install.sh reinstall ghostty node` | Install the named apps, mise tools or apt packages again from scratch |
+| `./install.sh upgrade` | Pull this repo, apply it, then upgrade everything: `apt full-upgrade` or `dnf upgrade`, mise tools, flatpaks and .debs/.rpms no repo tracks |
+| `./install.sh reinstall ghostty node` | Install the named apps, mise tools or system packages again from scratch |
 | `./install.sh setup` | Answer the machine profile questions again |
 | `./install.sh --role server --persona node` | Set profile answers without asking (saved) |
 | `./install.sh --skip-apps jan,zed` | Leave those apps out on this machine (`none` clears) |
@@ -78,7 +100,7 @@ for one machine in `config.local.yaml` (gitignored, merged last; `null` removes 
 # config.local.yaml
 shells: {default: bash}          # keep bash as the login shell
 tools: {atuin: null}             # don't install atuin here
-upgrade: false                   # no apt full-upgrade on the first run
+upgrade: false                   # no full upgrade (apt or dnf) on the first run
 swap: {enabled: false}           # don't create a swap file (or: {size: 8G})
 ssh: {generate_key: false}
 harden: {skip: [firewall]}       # Mint: leave ufw alone

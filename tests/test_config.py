@@ -8,7 +8,7 @@ import pytest
 from dotkit.config import ConfigError, load, merge
 
 
-def _load(tmp_path: Path, text: str, local: str | None = None, modules=()):
+def _load(tmp_path: Path, text: str, local: str | None = None, modules=(), seeds=()):
     base = tmp_path / "config.yaml"
     base.write_text(text)
     overlay = tmp_path / "config.local.yaml"
@@ -17,6 +17,8 @@ def _load(tmp_path: Path, text: str, local: str | None = None, modules=()):
     home = tmp_path / "home"
     for m in modules:
         (home / m).mkdir(parents=True, exist_ok=True)
+    for seed in seeds:
+        (tmp_path / "seed" / seed).mkdir(parents=True, exist_ok=True)
     return load(base, overlay, home_dir=home if modules else None)
 
 
@@ -30,7 +32,8 @@ def test_full_example_parses(tmp_path):
     cfg = _load(
         tmp_path,
         Path("config.yaml").read_text(),
-        modules=["git", "nvim", "tmux", "starship", "kind", "ghostty", "atuin", "herdr", "lazygit"],
+        modules=["git", "nvim", "tmux", "starship", "kind", "ghostty", "atuin", "herdr", "lazygit", "gh"],
+        seeds=["brave"],
     )
     assert cfg.shells.default == "fish"
     assert all(isinstance(v, str) for v in cfg.tools.values())

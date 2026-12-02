@@ -6,12 +6,28 @@ import grp
 import pwd
 import shutil
 from functools import partial
+from pathlib import Path
 
+from ..config import AptRepo, DnfRepo
 from ..system import output, run
 from .base import Change, Context, Task
 
 REPO = "docker"
 PACKAGES = ["docker-ce", "docker-ce-cli", "containerd.io", "docker-buildx-plugin", "docker-compose-plugin"]
+REPOS = {
+    "debian": AptRepo(
+        key="https://download.docker.com/linux/{distro}/gpg",
+        url="https://download.docker.com/linux/{distro}",
+        suite="{codename}",
+        components="stable",
+        packages=tuple(PACKAGES),
+    ),
+    "fedora": DnfRepo(
+        key="https://download.docker.com/linux/fedora/gpg",
+        url="https://download.docker.com/linux/fedora/{version}/{rpm_arch}/stable",
+        packages=tuple(PACKAGES),
+    ),
+}
 
 
 class Docker(Task):
@@ -31,10 +47,13 @@ class Docker(Task):
             package = _buildx_package(ctx)
             if package:
                 changes.append(
-                    Change(f"install {package} (docker buildx)", partial(ctx.apt.install, [package]))
+                    Change(f"install {package} (docker buildx)", partial(ctx.pm.install, [package]))
                 )
             else:
-                ctx.note("docker buildx is missing; no apt package offers it (see docs.docker.com/build)")
+                ctx.note(
+                    f"docker buildx is missing; no {ctx.facts.pm_name} package offers it "
+                    "(see docs.docker.com/build)"
+                )
         if not _in_docker_group(ctx.facts.user):
             changes.append(Change(f"add {ctx.facts.user} to the docker group", partial(_join_group, ctx)))
         return changes
@@ -49,17 +68,19 @@ def _buildx_package(ctx: Context) -> str | None:
 
     Ubuntu's `docker-buildx` depends on docker.io and Debian 12 doesn't have it, so it
     is only used when no docker.com engine is present. Never list it in `packages`.
+    Fedora's own packages are `moby-engine`/`docker-buildx` and need the same care.
     """
-    if ctx.apt.installed(["docker-ce-cli"]):
+    if ctx.pm.installed(["docker-ce-cli"]):
         return "docker-buildx-plugin"
-    return "docker-buildx" if ctx.apt.available("docker-buildx") else None
+    return "docker-buildx" if ctx.pm.available("docker-buildx") else None
 
 
 def _install(ctx: Context) -> None:
-    url = "https://download.docker.com/linux/{distro}"
-    line = ctx.apt.source_line(REPO, url, "{codename}", "stable")
-    ctx.apt.ensure_repo(REPO, f"{url}/gpg", line)
-    ctx.apt.install(PACKAGES)
+    ctx.pm.ensure(REPO, REPOS[ctx.facts.family])
+    ctx.pm.install(PACKAGES)
+    # Debian's package starts the engine itself; Fedora's leaves the service off.
+    if ctx.facts.family == "fedora" and Path("/run/systemd/system").is_dir():
+        run(["systemctl", "enable", "--now", "docker"], root=True)
 
 
 def _in_docker_group(user: str) -> bool:

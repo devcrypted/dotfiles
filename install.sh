@@ -18,9 +18,20 @@ die() {
 
 as_root() { if [[ $EUID -eq 0 ]]; then "$@"; else sudo "$@"; fi; }
 
+# Debian family (apt) or Fedora family (dnf); anything else is not supported.
+package_manager() {
+  if [[ -r /etc/debian_version ]]; then
+    echo apt
+  elif command -v dnf >/dev/null && grep -qiE '^ID(_LIKE)?=.*fedora' /etc/os-release 2>/dev/null; then
+    echo dnf
+  else
+    die "only Debian/Ubuntu and Fedora based systems are supported"
+  fi
+}
+
 # Everything runs from main(), so `curl | bash` parses the whole script before running it.
 main() {
-  [[ -r /etc/debian_version ]] || die "only Debian/Ubuntu-based systems are supported"
+  pm="$(package_manager)"
   [[ $EUID -ne 0 || -z "${SUDO_USER:-}" ]] || die "run as your normal user, not with sudo"
 
   # The distro's Python, which is where apt installs python3-yaml. A `python3` earlier on
@@ -33,15 +44,21 @@ main() {
   if ! "$PY3" -c 'import sys; sys.exit(sys.version_info < (3, 11))' 2>/dev/null; then
     missing+=(python3)
   fi
-  "$PY3" -c 'import yaml' 2>/dev/null || missing+=(python3-yaml)
+  yaml_package=python3-yaml
+  [[ $pm == apt ]] || yaml_package=python3-pyyaml
+  "$PY3" -c 'import yaml' 2>/dev/null || missing+=("$yaml_package")
   if ((${#missing[@]})); then
     echo "Installing bootstrap packages: ${missing[*]}"
-    as_root apt-get update -qq
-    as_root env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "${missing[@]}" >/dev/null
+    if [[ $pm == apt ]]; then
+      as_root apt-get update -qq
+      as_root env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "${missing[@]}" >/dev/null
+    else
+      as_root dnf install -y -q "${missing[@]}" >/dev/null
+    fi
     PY3=/usr/bin/python3
     "$PY3" -c 'import sys; sys.exit(sys.version_info < (3, 11))' ||
-      die "Python 3.11+ is required (Debian 12 / Ubuntu 24.04 or newer)"
-    "$PY3" -c 'import yaml' 2>/dev/null || die "python3-yaml is installed but $PY3 can't import it"
+      die "Python 3.11+ is required (Debian 12 / Ubuntu 24.04 / Fedora 40 or newer)"
+    "$PY3" -c 'import yaml' 2>/dev/null || die "$yaml_package is installed but $PY3 can't import it"
   fi
 
   # Run from the clone this script lives in. Piped from curl there is no script file:

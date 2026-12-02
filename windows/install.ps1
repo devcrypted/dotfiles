@@ -18,7 +18,8 @@
     Personas are named toolsets (windows\personas.json: node, python, k8s, ai, azure,
     devops). packages.json is installed everywhere; each selected persona adds its
     packages. The selection is asked once and saved with the other answers; -Persona
-    sets it without asking. -ListPackages prints what a machine would get and exits.
+    sets it without asking. -Preset NAME (presets.json, generated from presets/) starts from
+    a shared preset's personas; -Persona and a saved choice win over it. -ListPackages prints what a machine would get and exits.
 
     Per-machine overrides (optional) go in %ProgramData%\dotfiles\config.json:
       { "skipApps":   ["Docker.DockerDesktop"],      winget IDs (base or persona) to leave out
@@ -55,6 +56,9 @@ param(
     [switch]$Yes,
     # Toolsets from personas.json to install on top of the base list; "none" for the base only.
     [string[]]$Persona,
+    # A starting point from presets.json (e.g. fullstack-developer): its personas, unless -Persona
+    # or a saved choice says otherwise. "none" clears the saved one.
+    [string]$Preset,
     # Print the winget IDs this machine would get, then exit. Changes nothing, needs no admin.
     [switch]$ListPackages,
     # Print the arguments harden.ps1 would get (as JSON), then exit. Changes nothing.
@@ -177,18 +181,30 @@ $knownPersonas = Get-Content -Raw (Get-RepoFile 'personas.json') | ConvertFrom-J
 $personaNames = @($knownPersonas.PSObject.Properties.Name)
 $personasGiven = $PSBoundParameters.ContainsKey('Persona')
 $personasSaved = $saved -and ($saved.PSObject.Properties.Name -contains 'personas')
+# Presets: -Preset, else the saved one. Its personas are the default; a saved choice that
+# differs from it is kept in profile.json, so a later change to the preset still arrives.
+$knownPresets = Get-Content -Raw (Get-RepoFile 'presets.json') | ConvertFrom-Json
+$presetNames = @($knownPresets.PSObject.Properties.Name)
+$presetGiven = $PSBoundParameters.ContainsKey('Preset')
+$presetName = ''
+if ($presetGiven) { if ($Preset -ne 'none') { $presetName = $Preset } }
+elseif ($saved -and $saved.preset) { $presetName = [string]$saved.preset }
+if ($presetName -and $presetNames -notcontains $presetName) {
+    throw "No such preset for Windows: $presetName (available: $($presetNames -join ', '))"
+}
+$presetPersonas = if ($presetName) { @($knownPresets.$presetName.personas | Where-Object { $_ }) } else { @() }
 if ($personasGiven) {
     $personas = @($Persona | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ -and $_ -ne 'none' })
 } elseif ($personasSaved) {
     $personas = @($saved.personas | Where-Object { $_ })
 } else {
-    $personas = @()
+    $personas = $presetPersonas
 }
 $unknown = @($personas | Where-Object { $personaNames -notcontains $_ })
 if ($unknown) {
     throw "No such persona: $($unknown -join ', ') (available: $($personaNames -join ', '))"
 }
-$personasKnown = $personasGiven -or $personasSaved
+$personasKnown = $personasGiven -or $personasSaved -or [bool]$presetName
 
 function Ask([string]$Question, [bool]$Default) {
     $hint = if ($Default) { '[Y/n]' } else { '[y/N]' }
@@ -234,11 +250,13 @@ if (-not $listOnly -and $interactive -and ($Setup -or $missing -or -not $persona
     }
     Write-Host ''
 }
-if (-not $listOnly -and ($Setup -or $missing -or $personasGiven -or ($interactive -and $personasKnown -and -not $personasSaved))) {
+if (-not $listOnly -and ($Setup -or $missing -or $personasGiven -or $presetGiven -or ($interactive -and $personasKnown -and -not $personasSaved))) {
     New-Item -ItemType Directory -Force -Path $StateDir | Out-Null
     # Without a personas answer the file omits it, so a later run with a terminal asks.
     $toSave = [ordered]@{} + $answers
-    if ($personasKnown) { $toSave.personas = @($personas) }
+    if ($presetName) { $toSave.preset = $presetName }
+    $samePersonas = $presetName -and -not (Compare-Object @($personas) @($presetPersonas))
+    if ($personasKnown -and -not $samePersonas) { $toSave.personas = @($personas) }
     $toSave | ConvertTo-Json | Set-Content -Encoding UTF8 $ProfileFile
     if (-not $interactive) { Write-Host "Saved default answers to $ProfileFile (rerun with -Setup to change them)." -ForegroundColor DarkCyan }
 }

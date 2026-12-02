@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from functools import partial
 
+from ..config import Named
 from ..system import run
 from .base import Change, Context, Task
 
@@ -16,8 +17,8 @@ class Ssh(Task):
     def enabled(self, ctx: Context) -> bool:
         return ctx.config.ssh.generate_key
 
-    def packages(self, ctx: Context) -> list[str]:
-        return ["openssh-client"]
+    def packages(self, ctx: Context) -> list[Named]:
+        return [Named(apt="openssh-client", dnf="openssh-clients")]
 
     def plan(self, ctx: Context) -> list[Change]:
         key = ctx.home / ".ssh" / "id_ed25519"

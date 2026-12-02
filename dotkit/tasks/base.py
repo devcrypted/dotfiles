@@ -8,9 +8,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import ClassVar
 
-from ..apt import Apt
-from ..config import Config
+from ..config import Config, Package
 from ..fsops import display
+from ..pm import PackageManager
 from ..state import State
 from ..system import Facts
 
@@ -25,7 +25,7 @@ class Context:
     home: Path
     state: State
     run_id: str
-    apt: Apt
+    pm: PackageManager
     notes: list[str] = field(default_factory=list)
 
     @property
@@ -65,8 +65,9 @@ class Task(ABC):
     def enabled(self, ctx: Context) -> bool:
         return True
 
-    def packages(self, ctx: Context) -> Iterable[str]:
-        """apt packages from the distro archive this task needs; installed by `packages`."""
+    def packages(self, ctx: Context) -> Iterable[Package]:
+        """Packages from the distro archive this task needs, installed by `packages`. A
+        name that differs between apt and dnf is a `Named`."""
         return ()
 
     def fingerprint(self, ctx: Context) -> object:

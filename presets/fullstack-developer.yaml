@@ -1,0 +1,11 @@
+about: Full-stack web developer - Node.js and Python toolsets, Docker, editors and browser
+os: [linux, windows]
+profile:
+  role: desktop
+  personas: [node, python]
+  docker: true
+  gpu: false
+  heavy: false
+  skip_apps: [openrgb, whatsie, todoist]
+windows:
+  personas: [node, python]

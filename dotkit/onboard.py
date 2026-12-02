@@ -17,6 +17,7 @@ from typing import TextIO
 
 from . import system
 from .config import Config, ConfigError, Profile, User
+from .presets import Preset
 from .system import Facts
 
 HEADER = """\
@@ -93,6 +94,8 @@ def onboard(
     tty: TextIO | None,
     hw: Hardware | None = None,
     only: frozenset[str] | None = None,
+    answered: frozenset[str] | None = None,
+    skip: frozenset[str] = frozenset(),
 ) -> Profile:
     """Build this machine's profile.
 
@@ -102,6 +105,10 @@ def onboard(
 
     ``only`` limits the questions to these answers, which the saved profile lacks
     (it was written before they existed); the rest are kept as saved.
+
+    ``answered`` names the answers the saved profile really holds (its own and a
+    preset's); the others get the detected default. ``skip`` names answers that are
+    not asked (a preset already gave them).
     """
     hw = hw or Hardware.probe(facts)
     saved = config.profile
@@ -115,10 +122,12 @@ def onboard(
         print("Answers are saved to profile.yaml. Enter keeps the [default].\n")
 
     def asking(key: str) -> _Asker | None:
-        return asker if only is None or key in only else None
+        return asker if (only is None or key in only) and key not in skip else None
 
     def default(key: str, detected: object) -> object:
-        return getattr(saved, key) if saved and not (only and key in only) else detected
+        if saved and not (only and key in only) and (answered is None or key in answered):
+            return getattr(saved, key)
+        return detected
 
     if "role" in given:
         role = str(given["role"])
@@ -214,7 +223,8 @@ def onboard(
         print()
 
     # Never asked: set with --skip-apps, otherwise whatever this machine already has.
-    skip_apps = tuple(given.get("skip_apps", saved.skip_apps if saved else ()))  # type: ignore[call-overload]
+    kept = saved.skip_apps if saved and (answered is None or "skip_apps" in answered) else ()
+    skip_apps = tuple(given.get("skip_apps", kept))  # type: ignore[call-overload]
     for name in skip_apps:
         if name not in config.apps:
             available = ", ".join(config.apps) or "none defined"
@@ -255,7 +265,11 @@ def git_identity() -> User:
     return User(name=get("user.name"), email=get("user.email"))
 
 
-def save(path: Path, profile: Profile, user: User | None = None) -> None:
+def save(
+    path: Path, profile: Profile, user: User | None = None, preset: Preset | None = None, ref: str = ""
+) -> None:
+    """Write profile.yaml. With a ``preset``, only the answers that differ from it are kept,
+    so a later change to the preset still reaches this machine."""
     lines = [HEADER]
     if user and (user.name or user.email):
         # JSON strings are valid YAML, whatever characters a name contains.
@@ -263,8 +277,15 @@ def save(path: Path, profile: Profile, user: User | None = None) -> None:
             "user:\n",
             *(f"  {k}: {json.dumps(v, ensure_ascii=False)}\n" for k, v in asdict(user).items()),
         ]
-    lines.append("profile:\n")
-    for key, value in asdict(profile).items():
+    if preset:
+        lines.append(f"preset: {ref or preset.name}  # presets/{preset.name}.yaml; --preset none clears it\n")
+    own = {
+        k: v
+        for k, v in asdict(profile).items()
+        if not (preset and k in preset.profile and _same(v, preset.profile[k]))
+    }
+    lines.append("profile:\n" if own else "profile: {}\n")
+    for key, value in own.items():
         if isinstance(value, bool):
             text = str(value).lower()
         elif isinstance(value, tuple):
@@ -273,6 +294,45 @@ def save(path: Path, profile: Profile, user: User | None = None) -> None:
             text = value
         lines.append(f"  {f'{key}: {text}':<16} # {COMMENTS[key]}\n")
     path.write_text("".join(lines))
+
+
+def _same(value: object, other: object) -> bool:
+    return (tuple(value) if isinstance(value, (list, tuple)) else value) == (
+        tuple(other) if isinstance(other, (list, tuple)) else other
+    )
+
+
+def choose_preset(tty: TextIO, options: dict[str, str], current: str) -> str:
+    """Let the user pick one of ``options`` (name -> about) or customize; "" means customize."""
+    names = list(options)
+    width = max(map(len, names), default=0)
+    print("Start from a preset (shared base profiles in presets/), or customize everything:\n")
+    for i, name in enumerate(names, 1):
+        print(f"    {i}  {name:<{width}}  {options[name]}")
+    print(f"    c  {'Customize':<{width}}  answer every question yourself\n")
+    default = str(names.index(current) + 1) if current in names else "c"
+
+    def parse(answer: str) -> str | None:
+        answer = answer or default
+        if answer in ("c", "customize", "0"):
+            return ""
+        if answer.isdigit() and 1 <= int(answer) <= len(names):
+            return names[int(answer) - 1]
+        if answer in options:
+            return answer
+        print("     Please answer with a number, a name, or c.")
+        return None
+
+    picked = str(_Asker(tty)._ask("Preset?", f"[{default}]", parse))
+    print()
+    return picked
+
+
+def confirm_changes(tty: TextIO) -> bool:
+    """After a preset: offer the full questions with its answers as defaults."""
+    return _Asker(tty).yes(
+        "Change anything? Opens every question with the preset's answers as defaults.", False
+    )
 
 
 def terminal() -> TextIO | None:

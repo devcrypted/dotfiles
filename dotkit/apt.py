@@ -4,11 +4,11 @@ from __future__ import annotations
 
 import base64
 import re
-import tempfile
 from collections.abc import Iterable
 from pathlib import Path
 
-from .system import Facts, fetch, output, run
+from .config import AptRepo, Config
+from .system import Facts, fetch, install_file, output, run
 
 KEYRINGS = Path("/etc/apt/keyrings")
 SOURCES = Path("/etc/apt/sources.list.d")
@@ -39,6 +39,8 @@ def has_remote_source(policy: str) -> bool:
 
 
 class Apt:
+    state_key = "apt_repos"  # where the repos task remembers which repos it added
+
     def __init__(self, facts: Facts) -> None:
         self.facts = facts
         self._fresh = False  # package index updated during this run?
@@ -98,6 +100,22 @@ class Apt:
         )
 
     # -- third-party repositories -----------------------------------------------------
+
+    @staticmethod
+    def declared(config: Config) -> dict[str, AptRepo]:
+        return config.apt_repos
+
+    def render(self, name: str, repo: AptRepo) -> str:
+        return self.source_line(name, repo.url, repo.suite, repo.components)
+
+    def current(self, name: str, repo: AptRepo) -> bool:
+        return self.repo_current(name, self.render(name, repo))
+
+    def add(self, name: str, repo: AptRepo) -> None:
+        self.add_repo(name, repo.key, self.render(name, repo))
+
+    def ensure(self, name: str, repo: AptRepo) -> None:
+        self.ensure_repo(name, repo.key, self.render(name, repo))
 
     def source_line(self, name: str, url: str, suite: str, components: str = "") -> str:
         f = self.facts
@@ -164,8 +182,8 @@ class Apt:
 
     def add_repo(self, name: str, key_url: str, line: str) -> None:
         key = dearmor(fetch(self.facts.template(key_url)))
-        _install_file(KEYRINGS / f"{name}.gpg", key)
-        _install_file(SOURCES / f"{name}.list", line.encode())
+        install_file(KEYRINGS / f"{name}.gpg", key)
+        install_file(SOURCES / f"{name}.list", line.encode())
         self._fresh = False
 
     def remove_repo(self, name: str) -> None:
@@ -194,10 +212,3 @@ def dearmor(data: bytes) -> bytes:
         if not line.startswith("="):  # "=XXXX" is the CRC24 checksum line
             body.append(line.strip())
     return base64.b64decode("".join(body))
-
-
-def _install_file(dest: Path, content: bytes) -> None:
-    with tempfile.NamedTemporaryFile() as tmp:
-        tmp.write(content)
-        tmp.flush()
-        run(["install", "-D", "-m", "0644", tmp.name, str(dest)], root=True)

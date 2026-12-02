@@ -18,12 +18,16 @@ shells:
 prompt: starship # starship | builtin (no dependencies; shows path, git branch, exit status)
 
 # Dotfile modules to link from home/<module>/ (shell modules follow shells.install).
-modules: [git, nvim, tmux, starship, ghostty, atuin, lazygit]
+modules: [git, nvim, tmux, starship, ghostty, atuin, lazygit, gh]
 
-# apt packages from the distro archive, on every machine (desktop apps go in `apps`).
-# Removing one here does not uninstall it.
+# Packages from the distro archive (apt or dnf), on every machine (desktop apps go in
+# `apps`). A plain name is the same on both; a name that differs is {apt: x, dnf: y}, and an
+# empty name ("") says that family deliberately doesn't need it. Removing one here does not
+# uninstall it.
 packages:
-  - build-essential
+  - {apt: build-essential, dnf: gcc}
+  - {apt: "", dnf: gcc-c++}
+  - {apt: "", dnf: make}
   - ca-certificates
   - curl
   - wget
@@ -34,18 +38,22 @@ packages:
   - btop # system monitor
   - jq
   - ripgrep
-  - fd-find
+  - {apt: fd-find, dnf: fd}
   - tmux
   - neovim
   - python3
   - python3-pip
-  - python3-venv
-  - libssl-dev
-  - libffi-dev
+  - {apt: python3-venv, dnf: ""} # part of python3 on Fedora
+  - {apt: libssl-dev, dnf: openssl-devel}
+  - {apt: libffi-dev, dnf: libffi-devel}
 
-# Extra apt repositories: {name: {key, url, suite, components, packages}}.
+# Extra package repositories every machine of that family gets (apps with a vendor repo
+# declare theirs under `apps` instead). apt: {name: {key, url, suite, components, packages}},
 # url/suite/components may use {distro}, {codename}, {version} and {arch}.
+# dnf: {name: {key, url, packages, gpgcheck, repo_gpgcheck}}, url may use {version}, {arch}
+# and {rpm_arch} (x86_64, aarch64).
 apt_repos: {}
+dnf_repos: {}
 
 # CLI tools every machine gets, managed by mise (https://mise.jdx.dev/registry.html).
 # Only tools the distro archives lack or ship too old go here; otherwise use `packages`.
@@ -123,18 +131,26 @@ personas:
 # desktop | server | heavy | docker | gpu are profile answers, `persona` means a selected
 # persona lists the app (no `when`: every machine). Sources, most preferred first; use
 # the first one that exists for the app (an app may combine several, all are installed):
-#   apt: [pkg, ...]              distro packages: always the first choice
+#   apt: [pkg, ...]              distro packages (Debian family): always the first choice
+#   dnf: [pkg, ...]              the same on Fedora
 #   apt_repo: {key, url, suite, components, packages}   the vendor's apt repo (as in apt_repos)
+#   dnf_repo: {key, url, packages, gpgcheck, repo_gpgcheck}   the vendor's dnf repo (as in dnf_repos)
 #   deb: {package, url: {amd64: <url>, arm64: <url>}}   the vendor's .deb download
+#   rpm: {package, url: {amd64: <url>, arm64: <url>}}   the vendor's .rpm download (same keys as deb)
 #   mise: {tool: version}        like `tools`
-#   script: {command, url, apt}  the vendor's install script, run unless `command` is on
-#                                PATH; `apt` names the distro package newer releases have
+#   script: {command, url, apt, dnf, only}  the vendor's install script, run unless `command`
+#                                is on PATH; `apt`/`dnf` name the distro package newer releases
+#                                have; `only: [debian]` keeps a one-family script off the other
 #   flatpak: <Flathub app id>    last resort: nothing native exists
+# Sources are per family (apt/dnf), flatpak/script/mise work on both. An app with no source
+# for the machine's family is skipped and listed at the end of the run; `only: [debian]`
+# (or `fedora`) says the limit is on purpose. `seed: name` copies seed/<name>/ into $HOME
+# (only files that don't exist yet) when the app is installed.
 # `about` is the one line the web configurator (web/) shows for the app.
 # `./install.sh upgrade` updates all of them. Removing an app stops installing it; only
 # its mise tools are uninstalled. How-to: MANAGING.md#adding-an-application
 apps:
-  timeshift: {about: "System snapshots you can roll back to", apt: [timeshift]} # `sudo timeshift --create`
+  timeshift: {about: "System snapshots you can roll back to", apt: [timeshift], dnf: [timeshift]} # `sudo timeshift --create`
   lazydocker: {about: "Terminal UI for Docker", when: [docker], mise: {lazydocker: latest}}
   doppler:
     about: Secrets manager CLI
@@ -144,6 +160,11 @@ apps:
       url: https://packages.doppler.com/public/cli/deb/debian
       suite: any-version
       packages: [doppler]
+    dnf_repo:
+      key: https://packages.doppler.com/public/cli/gpg.DE2A7741A397C129.key
+      url: https://packages.doppler.com/public/cli/rpm/any-distro/any-version/{rpm_arch}
+      packages: [doppler]
+      repo_gpgcheck: true
   claude-code: # Anthropic's signed apt repo; `stable` trails `latest` by about a week
     about: Anthropic's coding agent for the terminal
     when: [persona]
@@ -152,8 +173,12 @@ apps:
       url: https://downloads.claude.ai/claude-code/apt/stable
       suite: stable
       packages: [claude-code]
-  clipboard: {about: "Copy and paste from the terminal (xclip, wl-clipboard)", when: [desktop], apt: [xclip, wl-clipboard]}
-  nvtop: {about: "GPU monitor", when: [gpu], apt: [nvtop]}
+    dnf_repo:
+      key: https://downloads.claude.ai/keys/claude-code.asc
+      url: https://downloads.claude.ai/claude-code/rpm/stable
+      packages: [claude-code]
+  clipboard: {about: "Copy and paste from the terminal (xclip, wl-clipboard)", when: [desktop], apt: [xclip, wl-clipboard], dnf: [xclip, wl-clipboard]}
+  nvtop: {about: "GPU monitor", when: [gpu], apt: [nvtop], dnf: [nvtop]}
   brave:
     about: Privacy-minded Chromium browser
     when: [desktop]
@@ -162,6 +187,11 @@ apps:
       url: https://brave-browser-apt-release.s3.brave.com/
       suite: stable
       packages: [brave-browser]
+    dnf_repo:
+      key: https://brave-browser-rpm-release.s3.brave.com/brave-core.asc
+      url: https://brave-browser-rpm-release.s3.brave.com/{rpm_arch}
+      packages: [brave-browser]
+    seed: brave # first-run settings: no AI chat, News, Rewards or stats on the new-tab page
   vscode: # its package adds Microsoft's apt repo, so apt keeps it updated
     about: Visual Studio Code editor
     when: [desktop]
@@ -170,7 +200,12 @@ apps:
       url:
         amd64: https://update.code.visualstudio.com/latest/linux-deb-x64/stable
         arm64: https://update.code.visualstudio.com/latest/linux-deb-arm64/stable
-  ghostty: # in the archive from Ubuntu 26.04; community .deb builds before that
+    rpm:
+      package: code
+      url:
+        amd64: https://update.code.visualstudio.com/latest/linux-rpm-x64/stable
+        arm64: https://update.code.visualstudio.com/latest/linux-rpm-arm64/stable
+  ghostty: # Debian family: in the archive from Ubuntu 26.04, community .deb builds before; Fedora: a COPR
     about: Fast GPU-accelerated terminal
     when: [desktop]
     script:
@@ -179,12 +214,20 @@ apps:
       # install.sh, then replace the commit id.
       url: https://raw.githubusercontent.com/mkasberg/ghostty-ubuntu/b59efb59315d98fcf6b0b4ae1640865903e436dc/install.sh
       apt: ghostty
+      only: [debian] # an Ubuntu .deb installer; Fedora uses the dnf_repo below
+    dnf_repo:
+      key: https://download.copr.fedorainfracloud.org/results/scottames/ghostty/pubkey.gpg
+      url: https://download.copr.fedorainfracloud.org/results/scottames/ghostty/fedora-{version}-{rpm_arch}/
+      packages: [ghostty]
   bitwarden: # no apt repo, so `./install.sh upgrade` refetches the .deb
     about: Password manager
     when: [desktop]
     deb:
       package: bitwarden
       url: {amd64: "https://bitwarden.com/download/?app=desktop&platform=linux&variant=deb"}
+    rpm:
+      package: bitwarden
+      url: {amd64: "https://bitwarden.com/download/?app=desktop&platform=linux&variant=rpm"}
   zed: # installs to ~/.local and updates itself
     about: Fast editor with built-in AI
     when: [desktop]
@@ -197,7 +240,48 @@ apps:
     about: Containers GUI (Podman)
     when: [desktop, heavy]
     apt: [podman]
+    dnf: [podman]
     flatpak: io.podman_desktop.PodmanDesktop
+  openrgb: {about: RGB lighting control, when: [desktop], apt: [openrgb], dnf: [openrgb]}
+  claude-desktop: # Anthropic publishes an apt repo only
+    about: Anthropic's Claude desktop app
+    when: [desktop]
+    only: [debian]
+    apt_repo:
+      key: https://downloads.claude.ai/keys/claude-code.asc # the same signing key as Claude Code
+      url: https://downloads.claude.ai/claude-desktop/apt/stable
+      suite: stable
+      packages: [claude-desktop]
+  tailscale:
+    about: Mesh VPN
+    when: [desktop]
+    apt_repo:
+      key: https://pkgs.tailscale.com/stable/{distro}/{codename}.noarmor.gpg
+      url: https://pkgs.tailscale.com/stable/{distro}
+      suite: "{codename}"
+      packages: [tailscale]
+    dnf_repo:
+      key: https://pkgs.tailscale.com/stable/fedora/repo.gpg
+      url: https://pkgs.tailscale.com/stable/fedora/{rpm_arch}
+      packages: [tailscale]
+      repo_gpgcheck: true
+  openvpn: {about: OpenVPN client, when: [desktop], apt: [openvpn], dnf: [openvpn]}
+  ansible: {about: Configuration management, when: [desktop], apt: [ansible], dnf: [ansible]}
+  hugo: {about: Static site generator, when: [desktop], mise: {hugo: latest}}
+  deno: {about: Deno JavaScript runtime, when: [desktop], mise: {deno: latest}}
+  bun: {about: Bun JavaScript runtime and package manager, when: [desktop], mise: {bun: latest}}
+  google-cloud-cli:
+    about: Google Cloud CLI (gcloud)
+    when: [desktop]
+    apt_repo:
+      key: https://packages.cloud.google.com/apt/doc/apt-key.gpg
+      url: https://packages.cloud.google.com/apt
+      suite: cloud-sdk
+      packages: [google-cloud-cli]
+    dnf_repo:
+      key: https://packages.cloud.google.com/yum/doc/rpm-package-key.gpg
+      url: https://packages.cloud.google.com/yum/repos/cloud-sdk-el9-{rpm_arch}
+      packages: [google-cloud-cli]
 
 fonts: [JetBrainsMono] # Nerd Fonts for prompt icons (skipped on WSL and servers)
 

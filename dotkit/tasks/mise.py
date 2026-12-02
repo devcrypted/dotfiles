@@ -6,11 +6,16 @@ import shutil
 import tomllib
 from functools import partial
 
+from ..config import AptRepo, DnfRepo
 from ..system import output, run
 from .base import Change, Context, Task
 
 REPO = "mise"
 KEY_URL = "https://mise.jdx.dev/gpg-key.pub"
+REPOS = {
+    "debian": AptRepo(key=KEY_URL, url="https://mise.jdx.dev/deb", suite="stable", packages=("mise",)),
+    "fedora": DnfRepo(key=KEY_URL, url="https://mise.jdx.dev/rpm", packages=("mise",)),
+}
 
 
 class Mise(Task):
@@ -23,7 +28,8 @@ class Mise(Task):
     def plan(self, ctx: Context) -> list[Change]:
         changes = []
         if shutil.which("mise") is None:
-            changes.append(Change("install mise from its apt repo", partial(_install_mise, ctx)))
+            summary = f"install mise from its {ctx.facts.pm_name} repo"
+            changes.append(Change(summary, partial(_install_mise, ctx)))
 
         current = _global_tools(ctx)
         for tool, version in ctx.config.tools.items():
@@ -54,9 +60,8 @@ class Mise(Task):
 
 
 def _install_mise(ctx: Context) -> None:
-    line = ctx.apt.source_line(REPO, "https://mise.jdx.dev/deb", "stable", "main")
-    ctx.apt.ensure_repo(REPO, KEY_URL, line)
-    ctx.apt.install(["mise"])
+    ctx.pm.ensure(REPO, REPOS[ctx.facts.family])
+    ctx.pm.install(["mise"])
 
 
 def _global_tools(ctx: Context) -> dict[str, str]:

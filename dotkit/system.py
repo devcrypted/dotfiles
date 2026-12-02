@@ -7,6 +7,7 @@ import platform
 import pwd
 import shlex
 import subprocess
+import tempfile
 import threading
 import urllib.parse
 import urllib.request
@@ -27,6 +28,8 @@ DEBIAN_RELEASES = {"bullseye": "11", "bookworm": "12", "trixie": "13", "forky": 
 # releases) is treated as: vendor repos publish for stable releases only.
 DEBIAN_STABLE = "trixie"
 _ARCHES = {"x86_64": "amd64", "aarch64": "arm64"}
+_RPM_ARCHES = {"amd64": "x86_64", "arm64": "aarch64"}
+PACKAGE_MANAGERS = {"debian": "apt", "fedora": "dnf"}
 
 verbose = False
 
@@ -193,36 +196,55 @@ sudo = _Sudo()
 class Facts:
     """What we know about the host, detected once per run."""
 
-    distro: str  # vendor family used for upstream repos: "ubuntu" or "debian"
+    distro: str  # vendor family used for upstream repos: "ubuntu", "debian" or "fedora"
     distro_id: str  # raw os-release ID, e.g. "linuxmint"
     codename: str  # upstream codename, e.g. "noble" on Linux Mint 22
-    version: str  # upstream major version for Debian ("12"), else ""
-    arch: str  # dpkg architecture, e.g. "amd64"
+    version: str  # upstream major version for Debian ("12") and Fedora ("43"), else ""
+    arch: str  # Debian-style architecture, e.g. "amd64" (also on Fedora: config keys use it)
     user: str
     wsl: bool
     nvidia_gpu: bool
+    family: str = "debian"  # package-manager family: "debian" (apt) or "fedora" (dnf)
+
+    @property
+    def pm_name(self) -> str:
+        return PACKAGE_MANAGERS[self.family]
+
+    @property
+    def rpm_arch(self) -> str:
+        """The architecture as rpm and Fedora repositories spell it, e.g. "x86_64"."""
+        return _RPM_ARCHES.get(self.arch, self.arch)
 
     @property
     def pretty(self) -> str:
         name = self.distro if self.distro_id == self.distro else f"{self.distro_id}/{self.distro}"
-        return f"{name} {self.codename} {self.arch}{' (WSL)' if self.wsl else ''}"
+        release = self.codename or self.version
+        return f"{name} {release} {self.arch}{' (WSL)' if self.wsl else ''}"
 
     def template(self, text: str) -> str:
-        """Fill {distro}, {codename}, {version} and {arch} placeholders."""
-        return text.format(distro=self.distro, codename=self.codename, version=self.version, arch=self.arch)
+        """Fill {distro}, {codename}, {version}, {arch} and {rpm_arch} placeholders."""
+        return text.format(
+            distro=self.distro,
+            codename=self.codename,
+            version=self.version,
+            arch=self.arch,
+            rpm_arch=self.rpm_arch,
+        )
 
 
 def detect(os_release: Path = Path("/etc/os-release")) -> Facts:
     info = parse_os_release(os_release.read_text() if os_release.exists() else "")
     candidates = [info.get("ID", ""), *info.get("ID_LIKE", "").split()]
-    family = next((c for c in candidates if c in ("ubuntu", "debian")), None)
+    family = next((c for c in candidates if c in ("ubuntu", "debian", "fedora")), None)
     if family is None:
         raise UnsupportedSystem(
-            f"unsupported distro {info.get('ID', 'unknown')!r}: only Debian and Ubuntu "
+            f"unsupported distro {info.get('ID', 'unknown')!r}: only Debian, Ubuntu and Fedora "
             "(including derivatives such as Mint and WSL Ubuntu) are supported"
         )
     version = ""
-    if family == "ubuntu":
+    if family == "fedora":
+        codename, version = "", info.get("VERSION_ID", "").split(".")[0]
+    elif family == "ubuntu":
         codename = info.get("UBUNTU_CODENAME") or info.get("VERSION_CODENAME", "")
     else:
         codename = info.get("DEBIAN_CODENAME") or info.get("VERSION_CODENAME", "")
@@ -238,11 +260,12 @@ def detect(os_release: Path = Path("/etc/os-release")) -> Facts:
         distro_id=info.get("ID", family),
         codename=codename,
         version=version,
-        arch=output(["dpkg", "--print-architecture"]).strip()
+        arch=(output(["dpkg", "--print-architecture"]).strip() if family != "fedora" else "")
         or _ARCHES.get(platform.machine(), platform.machine()),
         user=pwd.getpwuid(os.getuid()).pw_name,
         wsl="microsoft" in _read("/proc/sys/kernel/osrelease").lower(),
         nvidia_gpu=has_nvidia_gpu(),
+        family="fedora" if family == "fedora" else "debian",
     )
 
 
@@ -309,6 +332,14 @@ def has_desktop() -> bool:
         return True
     sessions = (Path("/usr/share/xsessions"), Path("/usr/share/wayland-sessions"))
     return any(d.is_dir() and any(d.iterdir()) for d in sessions)
+
+
+def install_file(dest: Path, content: bytes) -> None:
+    """Write ``content`` to ``dest`` (root-owned, mode 0644), creating parent folders."""
+    with tempfile.NamedTemporaryFile() as tmp:
+        tmp.write(content)
+        tmp.flush()
+        run(["install", "-D", "-m", "0644", tmp.name, str(dest)], root=True)
 
 
 def _read(path: str | Path) -> str:

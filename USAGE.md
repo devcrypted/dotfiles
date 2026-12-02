@@ -51,8 +51,8 @@ needs root, and a run with nothing to change never asks.
 | `./install.sh` | Apply everything, including pending one-time tasks |
 | `./install.sh plan` | Show every change it would make |
 | `./install.sh status` | One line per task: ok, pending, or done (one-time) |
-| `./install.sh upgrade` | Pull this repo, apply it, then upgrade everything: `apt full-upgrade`, mise tools, flatpaks and .debs no apt repo tracks |
-| `./install.sh reinstall ghostty node` | Install the named apps, mise tools or apt packages again from scratch |
+| `./install.sh upgrade` | Pull this repo, apply it, then upgrade everything: `apt full-upgrade` or `dnf upgrade`, mise tools, flatpaks and .debs/.rpms no repo tracks |
+| `./install.sh reinstall ghostty node` | Install the named apps, mise tools or system packages again from scratch |
 | `./install.sh setup` | Answer the machine profile questions again |
 | `./install.sh --role server --persona node` | Set profile answers without asking (saved) |
 | `./install.sh --skip-apps jan,zed` | Leave those apps out on this machine (`none` clears) |
@@ -78,7 +78,7 @@ for one machine in `config.local.yaml` (gitignored, merged last; `null` removes 
 # config.local.yaml
 shells: {default: bash}          # keep bash as the login shell
 tools: {atuin: null}             # don't install atuin here
-upgrade: false                   # no apt full-upgrade on the first run
+upgrade: false                   # no full upgrade (apt or dnf) on the first run
 swap: {enabled: false}           # don't create a swap file (or: {size: 8G})
 ssh: {generate_key: false}
 harden: {skip: [firewall]}       # Mint: leave ufw alone

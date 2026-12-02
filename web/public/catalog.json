@@ -40,78 +40,130 @@
     "apps": {
       "timeshift": {
         "about": "System snapshots you can roll back to",
-        "when": []
+        "when": [],
+        "families": [
+          "debian",
+          "fedora"
+        ]
       },
       "lazydocker": {
         "about": "Terminal UI for Docker",
         "when": [
           "docker"
+        ],
+        "families": [
+          "debian",
+          "fedora"
         ]
       },
       "doppler": {
         "about": "Secrets manager CLI",
         "when": [
           "persona"
+        ],
+        "families": [
+          "debian",
+          "fedora"
         ]
       },
       "claude-code": {
         "about": "Anthropic's coding agent for the terminal",
         "when": [
           "persona"
+        ],
+        "families": [
+          "debian",
+          "fedora"
         ]
       },
       "clipboard": {
         "about": "Copy and paste from the terminal (xclip, wl-clipboard)",
         "when": [
           "desktop"
+        ],
+        "families": [
+          "debian",
+          "fedora"
         ]
       },
       "nvtop": {
         "about": "GPU monitor",
         "when": [
           "gpu"
+        ],
+        "families": [
+          "debian",
+          "fedora"
         ]
       },
       "brave": {
         "about": "Privacy-minded Chromium browser",
         "when": [
           "desktop"
+        ],
+        "families": [
+          "debian",
+          "fedora"
         ]
       },
       "vscode": {
         "about": "Visual Studio Code editor",
         "when": [
           "desktop"
+        ],
+        "families": [
+          "debian",
+          "fedora"
         ]
       },
       "ghostty": {
         "about": "Fast GPU-accelerated terminal",
         "when": [
           "desktop"
+        ],
+        "families": [
+          "debian",
+          "fedora"
         ]
       },
       "bitwarden": {
         "about": "Password manager",
         "when": [
           "desktop"
+        ],
+        "families": [
+          "debian",
+          "fedora"
         ]
       },
       "zed": {
         "about": "Fast editor with built-in AI",
         "when": [
           "desktop"
+        ],
+        "families": [
+          "debian",
+          "fedora"
         ]
       },
       "whatsie": {
         "about": "WhatsApp client",
         "when": [
           "desktop"
+        ],
+        "families": [
+          "debian",
+          "fedora"
         ]
       },
       "todoist": {
         "about": "Todoist task manager",
         "when": [
           "desktop"
+        ],
+        "families": [
+          "debian",
+          "fedora"
         ]
       },
       "jan": {
@@ -119,6 +171,10 @@
         "when": [
           "desktop",
           "heavy"
+        ],
+        "families": [
+          "debian",
+          "fedora"
         ]
       },
       "podman-desktop": {
@@ -126,31 +182,148 @@
         "when": [
           "desktop",
           "heavy"
+        ],
+        "families": [
+          "debian",
+          "fedora"
+        ]
+      },
+      "openrgb": {
+        "about": "RGB lighting control",
+        "when": [
+          "desktop"
+        ],
+        "families": [
+          "debian",
+          "fedora"
+        ]
+      },
+      "claude-desktop": {
+        "about": "Anthropic's Claude desktop app",
+        "when": [
+          "desktop"
+        ],
+        "families": [
+          "debian"
+        ]
+      },
+      "tailscale": {
+        "about": "Mesh VPN",
+        "when": [
+          "desktop"
+        ],
+        "families": [
+          "debian",
+          "fedora"
+        ]
+      },
+      "openvpn": {
+        "about": "OpenVPN client",
+        "when": [
+          "desktop"
+        ],
+        "families": [
+          "debian",
+          "fedora"
+        ]
+      },
+      "ansible": {
+        "about": "Configuration management",
+        "when": [
+          "desktop"
+        ],
+        "families": [
+          "debian",
+          "fedora"
+        ]
+      },
+      "hugo": {
+        "about": "Static site generator",
+        "when": [
+          "desktop"
+        ],
+        "families": [
+          "debian",
+          "fedora"
+        ]
+      },
+      "deno": {
+        "about": "Deno JavaScript runtime",
+        "when": [
+          "desktop"
+        ],
+        "families": [
+          "debian",
+          "fedora"
+        ]
+      },
+      "bun": {
+        "about": "Bun JavaScript runtime and package manager",
+        "when": [
+          "desktop"
+        ],
+        "families": [
+          "debian",
+          "fedora"
+        ]
+      },
+      "google-cloud-cli": {
+        "about": "Google Cloud CLI (gcloud)",
+        "when": [
+          "desktop"
+        ],
+        "families": [
+          "debian",
+          "fedora"
         ]
       }
     },
     "base": {
-      "packages": [
-        "build-essential",
-        "ca-certificates",
-        "curl",
-        "wget",
-        "unzip",
-        "git",
-        "gh",
-        "htop",
-        "btop",
-        "jq",
-        "ripgrep",
-        "fd-find",
-        "tmux",
-        "neovim",
-        "python3",
-        "python3-pip",
-        "python3-venv",
-        "libssl-dev",
-        "libffi-dev"
-      ],
+      "packages": {
+        "debian": [
+          "build-essential",
+          "ca-certificates",
+          "curl",
+          "wget",
+          "unzip",
+          "git",
+          "gh",
+          "htop",
+          "btop",
+          "jq",
+          "ripgrep",
+          "fd-find",
+          "tmux",
+          "neovim",
+          "python3",
+          "python3-pip",
+          "python3-venv",
+          "libssl-dev",
+          "libffi-dev"
+        ],
+        "fedora": [
+          "gcc",
+          "gcc-c++",
+          "make",
+          "ca-certificates",
+          "curl",
+          "wget",
+          "unzip",
+          "git",
+          "gh",
+          "htop",
+          "btop",
+          "jq",
+          "ripgrep",
+          "fd",
+          "tmux",
+          "neovim",
+          "python3",
+          "python3-pip",
+          "openssl-devel",
+          "libffi-devel"
+        ]
+      },
       "tools": [
         "fzf",
         "zoxide",

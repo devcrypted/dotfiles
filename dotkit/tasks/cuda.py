@@ -10,18 +10,19 @@ from functools import partial
 from pathlib import Path
 
 from ..apt import STATUS_FD, apt_status
-from ..system import CommandError, fetch, output, run
+from ..system import CommandError, fetch, install_file, output, run
 from .base import Change, Context, Task
 
 REPOS = "https://developer.download.nvidia.com/compute/cuda/repos"
 # NVIDIA names its Ubuntu repos by release number; Mint & co. report the Ubuntu codename.
 UBUNTU_RELEASES = {"jammy": "2204", "noble": "2404", "resolute": "2604"}
 ARCHES = {"amd64": "x86_64", "arm64": "sbsa"}
+YUM_REPOS = Path("/etc/yum.repos.d")
 
 
 class Cuda(Task):
     name = "cuda"
-    summary = "Install the CUDA toolkit (nvcc, libraries) from NVIDIA's apt repo"
+    summary = "Install the CUDA toolkit (nvcc, libraries) from NVIDIA's apt or dnf repo"
 
     def enabled(self, ctx: Context) -> bool:
         # resolve() only keeps `nvidia.cuda` on when the profile wants the GPU and one exists.
@@ -79,6 +80,8 @@ def repo_url(ctx: Context) -> str:
         name = f"ubuntu{UBUNTU_RELEASES[f.codename]}"
     elif f.distro == "debian" and f.version:
         name = f"debian{f.version}"
+    elif f.distro == "fedora" and f.version:
+        name = f"fedora{f.version}"
     else:
         name = ""
     if not name or f.arch not in ARCHES:
@@ -87,19 +90,27 @@ def repo_url(ctx: Context) -> str:
 
 
 def add_repo(ctx: Context) -> None:
-    """Install NVIDIA's cuda-keyring package, which adds the repo and its signing key."""
-    if ctx.apt.installed(["cuda-keyring"]):
+    """Add NVIDIA's CUDA repo: on Fedora a signed .repo file, elsewhere the cuda-keyring
+    package, which brings the repo and its signing key."""
+    if ctx.facts.family == "fedora":
+        # NVIDIA's signing key has a different name in each release's repo, so take its own
+        # .repo file instead of describing the repo ourselves.
+        name = f"cuda-fedora{ctx.facts.version}.repo"
+        if not (YUM_REPOS / name).exists():
+            install_file(YUM_REPOS / name, fetch(f"{repo_url(ctx)}/{name}"))
+        return
+    if ctx.pm.installed(["cuda-keyring"]):
         return
     with tempfile.TemporaryDirectory() as tmp:
         keyring = Path(tmp) / "cuda-keyring.deb"
         keyring.write_bytes(fetch(f"{repo_url(ctx)}/cuda-keyring_1.1-1_all.deb"))
         run(["dpkg", "-i", str(keyring)], root=True)
-    ctx.apt.update()
+    ctx.pm.update()
 
 
 def _install(ctx: Context) -> None:
     add_repo(ctx)
-    ctx.apt.install(["cuda-toolkit"])
+    ctx.pm.install(["cuda-toolkit"])
     _verify(ctx)
 
 

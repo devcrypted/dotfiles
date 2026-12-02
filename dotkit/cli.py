@@ -14,8 +14,8 @@ import yaml
 
 from . import catalog, onboard, reinstall, system
 from .adopt import AdoptError, adopt
-from .apt import Apt
-from .config import Config, ConfigError, Profile, load, resolve
+from .config import Config, ConfigError, Profile, gaps, load, resolve
+from .pm import package_manager
 from .state import State, fingerprint
 from .system import CommandError, Facts, UnsupportedSystem, detect, sudo
 from .tasks import TASKS, Context, Task
@@ -86,7 +86,7 @@ def _parse(argv: list[str] | None) -> argparse.Namespace:
         default="apply",
         choices=("apply", "plan", "status", "upgrade", "reinstall", "setup", "cloud", "adopt", "catalog"),
         help="apply changes (default), show planned changes, summarise each task, "
-        "apply and also upgrade everything installed (apt, mise tools, flatpaks, .debs), "
+        "apply and also upgrade everything installed (apt or dnf, mise tools, flatpaks, .debs and .rpms), "
         "reinstall the named apps, tools or packages, "
         "answer the machine profile questions again, set up a Claude Code cloud environment "
         "(applies cloud.yaml), adopt existing config files into the repo, "
@@ -208,15 +208,18 @@ def _context(args: argparse.Namespace) -> Context:
     facts = detect()
     config = _profile(args, config, facts, profile_path)
     home = Path.home()
-    return Context(
-        config=resolve(config, nvidia_gpu=facts.nvidia_gpu),
+    ctx = Context(
+        config=resolve(config, nvidia_gpu=facts.nvidia_gpu, family=facts.family),
         facts=facts,
         repo=REPO,
         home=home,
         state=State(home / ".local" / "state" / "dotfiles" / "state.json"),
         run_id=datetime.now().strftime("%Y%m%d-%H%M%S"),
-        apt=Apt(facts),
+        pm=package_manager(facts),
     )
+    for gap in gaps(config, facts.family, nvidia_gpu=facts.nvidia_gpu):
+        ctx.note(f"skipped {gap}")
+    return ctx
 
 
 def _profile(args: argparse.Namespace, config: Config, facts: Facts, path: Path) -> Config:
@@ -287,7 +290,7 @@ class Runner:
         self.rerun = set(args.rerun)
         self.applying = self.command in ("apply", "upgrade")
         if self.command == "upgrade":
-            self.rerun.add("upgrade")  # the one-time apt full-upgrade task
+            self.rerun.add("upgrade")  # the one-time system full-upgrade task
         self.color = sys.stdout.isatty() and "NO_COLOR" not in os.environ
 
     def run(self, tasks: list[Task]) -> int:

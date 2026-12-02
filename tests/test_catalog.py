@@ -38,6 +38,15 @@ def test_catalog_lists_personas_apps_and_windows_personas():
         assert NAME.match(name), name
 
 
+def test_catalog_lists_base_packages_by_family_and_where_each_app_can_be_installed():
+    data = build(Path())["linux"]
+    assert "fd-find" in data["base"]["packages"]["debian"] and "fd" in data["base"]["packages"]["fedora"]
+    assert "fd-find" not in data["base"]["packages"]["fedora"]
+    assert data["apps"]["brave"]["families"] == ["debian", "fedora"]
+    assert data["apps"]["whatsie"]["families"] == ["debian", "fedora"]  # a flatpak works on both
+    assert data["apps"]["claude-desktop"]["families"] == ["debian"]  # Anthropic publishes an apt repo only
+
+
 def test_committed_catalog_is_current():
     assert json.loads(CATALOG.read_text()) == build(Path()), (
         "run: ./install.sh catalog > web/public/catalog.json"

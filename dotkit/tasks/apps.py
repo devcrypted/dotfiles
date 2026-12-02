@@ -1,7 +1,7 @@
-"""Apps from `apps` that apt and mise can't install: flatpaks, .deb downloads, scripts.
+"""Apps from `apps` that apt, dnf and mise can't install: flatpaks, .deb/.rpm downloads, scripts.
 
-Their `apt`, `apt_repo` and `mise` sources were already folded into `packages`,
-`apt_repos` and `tools` by `config.resolve`, so those tasks install them.
+Their `apt`/`dnf`, repo and `mise` sources were already folded into `packages`, the repo
+sections and `tools` by `config.resolve`, so those tasks install them.
 """
 
 from __future__ import annotations
@@ -9,10 +9,11 @@ from __future__ import annotations
 import shutil
 import tempfile
 from collections.abc import Callable
+from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
 
-from ..config import Deb, Script
+from ..config import App, Deb, Rpm, Script
 from ..system import CommandError, fetch, output, run
 from .base import Change, Context, Task
 
@@ -21,10 +22,10 @@ FLATHUB = "https://dl.flathub.org/repo/flathub.flatpakrepo"
 
 class Apps(Task):
     name = "apps"
-    summary = "Install `apps` that come as a flatpak, a .deb download or an install script"
+    summary = "Install `apps` that come as a flatpak, a .deb/.rpm download or an install script"
 
     def enabled(self, ctx: Context) -> bool:
-        return any(a.flatpak or a.deb or a.script for a in ctx.config.apps.values())
+        return any(a.flatpak or a.deb or a.rpm or a.script for a in ctx.config.apps.values())
 
     def packages(self, ctx: Context) -> list[str]:
         return ["flatpak"] if _flatpaks(ctx) else []
@@ -44,18 +45,22 @@ class Apps(Task):
             ctx.note("New flatpak apps show up in the app menu after you log out and back in.")
 
         for name, app in ctx.config.apps.items():
-            if app.deb and not ctx.apt.installed([app.deb.package]):
-                url = app.deb.url.get(ctx.facts.arch)
+            download = download_for(ctx, app)
+            if download and not ctx.pm.installed([download.package]):
+                url = download.url.get(ctx.facts.arch)
                 if url is None:
-                    ctx.note(f"{name}: no .deb for {ctx.facts.arch} in apps.{name}.deb.url; skipped")
+                    where = f"apps.{name}.{download.ext}.url"
+                    ctx.note(f"{name}: no .{download.ext} for {ctx.facts.arch} in {where}; skipped")
                 else:
-                    install = partial(install_deb, ctx, app.deb, url)
-                    changes.append(_guarded(ctx, name, f"install {name} (.deb)", install))
-            if app.script and not _on_path(ctx, app.script.command):
-                package = app.script.apt
-                if package and ctx.apt.available(package):  # native beats the script
-                    install = partial(ctx.apt.install, [package])
-                    changes.append(_guarded(ctx, name, f"install {name} (apt {package})", install))
+                    install = partial(download.install, ctx, download.source, url)
+                    changes.append(_guarded(ctx, name, f"install {name} (.{download.ext})", install))
+            if app.script and app.script.suits(ctx.facts.family) and not _on_path(ctx, app.script.command):
+                package = app.script.dnf if ctx.facts.family == "fedora" else app.script.apt
+                if package and ctx.pm.available(package):  # native beats the script
+                    install = partial(ctx.pm.install, [package])
+                    changes.append(
+                        _guarded(ctx, name, f"install {name} ({ctx.facts.pm_name} {package})", install)
+                    )
                 else:
                     install = partial(run_script, app.script)
                     changes.append(_guarded(ctx, name, f"install {name} (script {app.script.url})", install))
@@ -69,13 +74,42 @@ class Apps(Task):
             argv = ["flatpak", "update", "--system", "-y", "--noninteractive"]
             changes.append(Change("update flatpak apps", partial(run, argv, root=True)))
         for name, app in ctx.config.apps.items():
-            url = app.deb.url.get(ctx.facts.arch) if app.deb else None
-            if not (app.deb and url and ctx.apt.installed([app.deb.package])):
+            download = download_for(ctx, app)
+            url = download.url.get(ctx.facts.arch) if download else None
+            if not (download and url and ctx.pm.installed([download.package])):
                 continue
-            if not ctx.apt.repo_managed(app.deb.package):
-                summary = f"reinstall {name} from its latest .deb (no apt repo tracks it)"
-                changes.append(_guarded(ctx, name, summary, partial(install_deb, ctx, app.deb, url)))
+            if not ctx.pm.repo_managed(download.package):
+                summary = (
+                    f"reinstall {name} from its latest .{download.ext} "
+                    f"(no {ctx.facts.pm_name} repo tracks it)"
+                )
+                changes.append(
+                    _guarded(ctx, name, summary, partial(download.install, ctx, download.source, url))
+                )
         return changes
+
+
+@dataclass(frozen=True)
+class _Download:
+    """The package file an app offers for this machine's family (.deb or .rpm)."""
+
+    source: Deb | Rpm
+    ext: str
+    install: Callable[..., None]
+
+    @property
+    def package(self) -> str:
+        return self.source.package
+
+    @property
+    def url(self) -> dict[str, str]:
+        return self.source.url
+
+
+def download_for(ctx: Context, app: App) -> _Download | None:
+    if ctx.facts.family == "fedora":
+        return _Download(app.rpm, "rpm", install_rpm) if app.rpm else None
+    return _Download(app.deb, "deb", install_deb) if app.deb else None
 
 
 def _flatpaks(ctx: Context) -> dict[str, str]:
@@ -107,14 +141,22 @@ def _guarded(ctx: Context, name: str, summary: str, install: Callable[[], object
     return Change(summary, apply)
 
 
-def install_deb(ctx: Context, deb: Deb, url: str) -> None:
-    # apt drops privileges to _apt to read local files, so keep them world-readable.
+def _install_download(ctx: Context, package: str, url: str, suffix: str) -> None:
+    # The package manager drops privileges to read local files, so keep them world-readable.
     with tempfile.TemporaryDirectory() as tmp:
         Path(tmp).chmod(0o755)
-        path = Path(tmp) / f"{deb.package}.deb"
+        path = Path(tmp) / f"{package}.{suffix}"
         path.write_bytes(fetch(url, timeout=600))
         path.chmod(0o644)
-        ctx.apt.install([str(path)])
+        ctx.pm.install([str(path)])
+
+
+def install_deb(ctx: Context, deb: Deb, url: str) -> None:
+    _install_download(ctx, deb.package, url, "deb")
+
+
+def install_rpm(ctx: Context, rpm: Rpm, url: str) -> None:
+    _install_download(ctx, rpm.package, url, "rpm")
 
 
 def run_script(script: Script) -> None:

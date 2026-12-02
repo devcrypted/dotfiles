@@ -1,0 +1,22 @@
+{
+  "brave": {
+    "ai_chat": {
+      "context_menu_enabled": false,
+      "show_toolbar_button": false,
+      "tab_organization_enabled": false
+    },
+    "enable_window_closing_confirm": false,
+    "new_tab_page": {
+      "show_background_image": false,
+      "show_brave_news": false,
+      "show_rewards": false,
+      "show_stats": false,
+      "show_together": false
+    },
+    "show_side_panel_button": false,
+    "today": {
+      "opted_in": false
+    }
+  },
+  "https_first_balanced_mode_enabled": true
+}

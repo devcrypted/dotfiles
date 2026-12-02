@@ -7,11 +7,11 @@ from .base import Change, Context, Task
 
 class Upgrade(Task):
     name = "upgrade"
-    summary = "apt full-upgrade on the first run and on `./install.sh upgrade`"
+    summary = "apt/dnf full upgrade on the first run and on `./install.sh upgrade`"
     once = True
 
     def enabled(self, ctx: Context) -> bool:
         return ctx.config.upgrade
 
     def plan(self, ctx: Context) -> list[Change]:
-        return [Change("apt-get full-upgrade", ctx.apt.upgrade)]
+        return [Change(f"{ctx.facts.pm_name} full upgrade", ctx.pm.upgrade)]

@@ -10,7 +10,14 @@ import json
 from pathlib import Path
 from typing import get_args
 
-from .config import HardenLevel, load
+from .config import App, HardenLevel, load, names_for
+
+FAMILIES = ("debian", "fedora")
+
+
+def _families(app: App) -> list[str]:
+    """The package-manager families this app can be installed on."""
+    return [f for f in FAMILIES if (not app.only or f in app.only) and app.installable_on(f)]
 
 
 def build(repo: Path) -> dict[str, object]:
@@ -23,8 +30,14 @@ def build(repo: Path) -> dict[str, object]:
                 name: {"about": p.about, "docker": p.docker, "apps": list(p.apps)}
                 for name, p in config.personas.items()
             },
-            "apps": {name: {"about": a.about, "when": list(a.when)} for name, a in config.apps.items()},
-            "base": {"packages": list(config.packages), "tools": list(config.tools)},
+            "apps": {
+                name: {"about": a.about, "when": list(a.when), "families": _families(a)}
+                for name, a in config.apps.items()
+            },
+            "base": {
+                "packages": {f: names_for(config.packages, f) for f in FAMILIES},
+                "tools": list(config.tools),
+            },
         },
         "windows": {"personas": {name: {"about": p["about"]} for name, p in windows.items()}},
     }

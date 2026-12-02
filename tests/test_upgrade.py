@@ -133,3 +133,42 @@ def test_reinstall_takes_tools_and_packages_by_name(make_ctx, monkeypatch):
 def test_reinstall_rejects_names_the_config_does_not_install(make_ctx):
     with pytest.raises(ConfigError, match="'nope' is not an app, tool or package"):
         reinstall.plan(make_ctx(CONFIG), ["nope"])
+
+
+def test_reinstall_on_fedora_uses_the_dnf_sources_and_names_dnf(make_ctx):
+    from dataclasses import replace
+
+    from conftest import FACTS
+
+    from dotkit.config import DnfRepo, Rpm
+    from dotkit.dnf import Dnf
+
+    fedora = replace(FACTS, distro="fedora", distro_id="fedora", codename="", version="43", family="fedora")
+    config = Config(
+        apps={
+            "agent": App(apt=("agent-deb",), dnf=("agent-rpm",)),
+            "brave": App(dnf_repo=DnfRepo(key="k", url="u", packages=("brave-browser",))),
+            "bitwarden": App(rpm=Rpm(package="bitwarden", url={"amd64": "https://x/bw.rpm"})),
+        }
+    )
+    ctx = replace(make_ctx(config), facts=fedora, pm=Dnf(fedora))
+    assert [c.summary for c in reinstall.plan(ctx, ["agent", "brave", "bitwarden"])] == [
+        "reinstall agent-rpm (dnf)",
+        "reinstall brave-browser (dnf)",
+        "reinstall bitwarden (.rpm)",
+    ]
+
+
+def test_the_system_upgrade_names_the_machines_package_manager(make_ctx):
+    from dataclasses import replace
+
+    from conftest import FACTS
+
+    from dotkit.dnf import Dnf
+    from dotkit.tasks.upgrade import Upgrade
+
+    assert [c.summary for c in Upgrade().plan(make_ctx())] == ["apt full upgrade"]
+    fedora = replace(FACTS, distro="fedora", distro_id="fedora", codename="", version="43", family="fedora")
+    assert [c.summary for c in Upgrade().plan(replace(make_ctx(), facts=fedora, pm=Dnf(fedora)))] == [
+        "dnf full upgrade"
+    ]

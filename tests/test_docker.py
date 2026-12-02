@@ -45,3 +45,52 @@ def test_no_package_available_notes_instead_of_failing(ctx, monkeypatch):
 def test_fresh_machine_installs_engine_only(ctx, monkeypatch):
     _setup(monkeypatch, cli=False, buildx=False)
     assert [c.summary for c in DockerTask().plan(ctx)] == ["install Docker Engine (includes buildx)"]
+
+
+# -- Fedora ------------------------------------------------------------------------------
+
+
+def _fedora(make_ctx, monkeypatch, *, systemd=True):
+    from dataclasses import replace
+
+    from conftest import FACTS
+
+    from dotkit.dnf import Dnf
+
+    facts = replace(FACTS, distro="fedora", distro_id="fedora", codename="", version="43", family="fedora")
+    log = []
+    monkeypatch.setattr(Dnf, "ensure", lambda self, name, repo: log.append(("repo", name, repo)))
+    monkeypatch.setattr(
+        Dnf, "install", lambda self, packages, reinstall=False: log.append(("install", packages))
+    )
+    monkeypatch.setattr(docker, "run", lambda argv, **kw: log.append(("run", argv)))
+    monkeypatch.setattr(docker.Path, "is_dir", lambda self: systemd)
+    ctx = replace(make_ctx(Config(docker=Docker(enabled=True))), facts=facts, pm=Dnf(facts))
+    return ctx, log
+
+
+def test_fedora_installs_docker_from_docker_coms_rpm_repo_and_starts_it(make_ctx, monkeypatch):
+    ctx, log = _fedora(make_ctx, monkeypatch)
+    docker._install(ctx)
+    assert log == [
+        ("repo", "docker", docker.REPOS["fedora"]),
+        ("install", docker.PACKAGES),
+        ("run", ["systemctl", "enable", "--now", "docker"]),
+    ]
+
+
+def test_fedora_without_systemd_does_not_try_to_start_the_engine(make_ctx, monkeypatch):
+    ctx, log = _fedora(make_ctx, monkeypatch, systemd=False)
+    docker._install(ctx)
+    assert not any(entry[0] == "run" for entry in log)
+
+
+def test_debian_family_never_runs_systemctl_for_docker(make_ctx, monkeypatch):
+    log = []
+    monkeypatch.setattr(Apt, "ensure", lambda self, name, repo: log.append(("repo", repo)))
+    monkeypatch.setattr(
+        Apt, "install", lambda self, packages, reinstall=False: log.append(("install", packages))
+    )
+    monkeypatch.setattr(docker, "run", lambda argv, **kw: log.append(("run", argv)))
+    docker._install(make_ctx(Config(docker=Docker(enabled=True))))
+    assert log == [("repo", docker.REPOS["debian"]), ("install", docker.PACKAGES)]

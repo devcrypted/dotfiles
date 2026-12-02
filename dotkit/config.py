@@ -8,11 +8,14 @@ from __future__ import annotations
 
 import re
 import types
+from collections.abc import Iterable
 from dataclasses import dataclass, field, fields, is_dataclass, replace
 from pathlib import Path
 from typing import Any, Literal, Union, get_args, get_origin, get_type_hints
 
 import yaml
+
+from .system import PACKAGE_MANAGERS
 
 Shell = Literal["fish", "zsh", "bash"]
 
@@ -26,6 +29,7 @@ _REPO_NAME = re.compile(r"^[a-z0-9][a-z0-9-]*$")
 # Conditions an app's `when` may list; each one is a profile answer (see Profile).
 # `persona` holds for an app that one of the machine's selected personas lists.
 Condition = Literal["desktop", "server", "heavy", "docker", "gpu", "persona"]
+Family = Literal["debian", "fedora"]  # package-manager families: apt and dnf
 HardenLevel = Literal["none", "standard", "aggressive"]  # not "off": YAML reads that as false
 HardenSection = Literal[
     "debloat", "telemetry", "services", "firewall", "kernel", "updates", "desktop", "cleanup"
@@ -60,6 +64,29 @@ class AptRepo:
     suite: str = "{codename}"
     components: str = "main"
     packages: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class DnfRepo:
+    """A vendor's dnf repository, written to /etc/yum.repos.d/<name>.repo."""
+
+    key: str  # URL of the repository's GPG key
+    url: str  # baseurl; may use {version}, {arch} and {rpm_arch}
+    packages: tuple[str, ...] = ()
+    gpgcheck: bool = True  # packages are signed
+    repo_gpgcheck: bool = False  # the repository metadata is signed
+
+
+@dataclass(frozen=True)
+class Named:
+    """A package whose name differs between families. Leaving a family out is reported as a
+    gap; an empty name says the package is deliberately not wanted there."""
+
+    apt: str | None = None
+    dnf: str | None = None
+
+
+Package = str | Named  # a plain name is the same on every family
 
 
 @dataclass(frozen=True)
@@ -102,10 +129,21 @@ class Deb:
 
 
 @dataclass(frozen=True)
+class Rpm:
+    package: str  # installed package name, used to check whether it is there
+    url: dict[str, str] = field(default_factory=dict)  # architecture (amd64, arm64) -> download URL
+
+
+@dataclass(frozen=True)
 class Script:
     command: str  # skip the script when this command is already on PATH
     url: str
     apt: str = ""  # distro package to install instead on releases whose archive has it
+    dnf: str = ""  # the same on Fedora
+    only: tuple[Family, ...] = ()  # families the script suits; empty means all
+
+    def suits(self, family: str) -> bool:
+        return not self.only or family in self.only
 
 
 @dataclass(frozen=True)
@@ -115,7 +153,7 @@ class Persona:
 
     about: str = ""  # one line, shown in the onboarding question
     docker: bool = False  # needs Docker: selecting the persona installs it
-    packages: tuple[str, ...] = ()  # apt packages from the distro archive
+    packages: tuple[Package, ...] = ()  # packages from the distro archive
     tools: dict[str, str] = field(default_factory=dict)  # mise tools
     apps: tuple[str, ...] = ()  # names from `apps` whose `when` lists `persona`
     modules: tuple[str, ...] = ()  # home/<module>/ to link
@@ -125,16 +163,32 @@ class Persona:
 @dataclass(frozen=True)
 class App:
     """One installable application. Every source given is used, so an app can pair
-    an apt package with a flatpak (e.g. podman + Podman Desktop)."""
+    an apt package with a flatpak (e.g. podman + Podman Desktop). The apt, dnf and
+    download sources belong to one family each; flatpak, script and mise work on both."""
 
     about: str = ""  # one line, shown by the web configurator
     when: tuple[Condition, ...] = ()
+    only: tuple[Family, ...] = ()  # families that get it on purpose; empty means all
     apt: tuple[str, ...] = ()
     apt_repo: AptRepo | None = None
+    dnf: tuple[str, ...] = ()
+    dnf_repo: DnfRepo | None = None
     flatpak: str = ""
     deb: Deb | None = None
+    rpm: Rpm | None = None
     script: Script | None = None
     mise: dict[str, str] = field(default_factory=dict)
+    seed: str = ""  # a folder under seed/ copied into $HOME when this app is installed
+
+    def installable_on(self, family: str) -> bool:
+        """True when some source of this app works on ``family``."""
+        shared = bool(self.flatpak or self.mise or (self.script and self.script.suits(family)))
+        native = (
+            self.dnf or self.dnf_repo or self.rpm
+            if family == "fedora"
+            else self.apt or self.apt_repo or self.deb
+        )
+        return shared or bool(native)
 
 
 @dataclass(frozen=True)
@@ -173,8 +227,10 @@ class Config:
     shells: Shells = field(default_factory=Shells)
     prompt: Literal["starship", "builtin"] = "starship"
     modules: tuple[str, ...] = ()
-    packages: tuple[str, ...] = ()
+    seeds: tuple[str, ...] = ()  # folders under seed/: copied into $HOME where the file is absent
+    packages: tuple[Package, ...] = ()
     apt_repos: dict[str, AptRepo] = field(default_factory=dict)
+    dnf_repos: dict[str, DnfRepo] = field(default_factory=dict)
     tools: dict[str, str] = field(default_factory=dict)
     fonts: tuple[str, ...] = ()
     aliases: dict[str, str] = field(default_factory=dict)
@@ -228,14 +284,15 @@ def load(
     return config
 
 
-def resolve(config: Config, *, nvidia_gpu: bool) -> Config:
-    """Apply the machine profile: add the selected personas, keep only the apps whose
-    `when` holds and fold their apt packages, apt repos and mise tools into the matching
-    top-level sections.
+def names_for(packages: Iterable[Package], family: str) -> list[str]:
+    """The package names ``family`` uses; a package it has no name for is left out."""
+    attr = PACKAGE_MANAGERS[family]
+    return [name for p in packages if (name := p if isinstance(p, str) else getattr(p, attr))]
 
-    config.yaml says what is allowed on any machine; the profile narrows it, so
-    `docker.enabled: false` there still wins over a profile that wants Docker.
-    """
+
+def _selected(config: Config, nvidia_gpu: bool):
+    """What the profile allows, before the family is considered: (profile, gpu, personas,
+    docker, holds, apps)."""
     profile = config.profile or Profile()
     gpu = profile.gpu and nvidia_gpu and config.nvidia.enabled is not False
     personas = [config.personas[name] for name in profile.personas]
@@ -254,27 +311,68 @@ def resolve(config: Config, *, nvidia_gpu: bool) -> Config:
         if name not in profile.skip_apps
         and all(name in listed if c == "persona" else holds[c] for c in app.when)
     }
-    packages = list(config.packages)
-    repos, tools = dict(config.apt_repos), dict(config.tools)
-    modules, aliases = list(config.modules), {}
+    return profile, gpu, personas, docker, holds, apps
+
+
+def gaps(config: Config, family: str, *, nvidia_gpu: bool) -> list[str]:
+    """What the profile asks for that ``family`` has no way to install, for the run summary."""
+    _, _, personas, _, _, apps = _selected(config, nvidia_gpu)
+    attr, found = PACKAGE_MANAGERS[family], []
+    for package in (*config.packages, *(p for persona in personas for p in persona.packages)):
+        if isinstance(package, Named) and getattr(package, attr) is None:
+            found.append(
+                f"package {package.apt or package.dnf}: no {attr} name "
+                "(use an empty string to leave it out on purpose)"
+            )
+    options = "dnf, dnf_repo, rpm" if family == "fedora" else "apt, apt_repo, deb"
+    for name, app in apps.items():
+        if (not app.only or family in app.only) and not app.installable_on(family):
+            found.append(f"app {name}: no source for {family} (add {options}, script, flatpak or mise)")
+    return found
+
+
+def resolve(config: Config, *, nvidia_gpu: bool, family: str = "debian") -> Config:
+    """Apply the machine profile: add the selected personas, keep only the apps whose
+    `when` holds and that ``family`` can install, and fold their packages, repos and mise
+    tools into the matching top-level sections.
+
+    config.yaml says what is allowed on any machine; the profile narrows it, so
+    `docker.enabled: false` there still wins over a profile that wants Docker.
+    """
+    profile, gpu, personas, docker, holds, selected = _selected(config, nvidia_gpu)
+    apps = {
+        name: app
+        for name, app in selected.items()
+        if (not app.only or family in app.only) and app.installable_on(family)
+    }
+    fedora = family == "fedora"
+    packages = list(names_for(config.packages, family))
+    repos, dnf_repos, tools = dict(config.apt_repos), dict(config.dnf_repos), dict(config.tools)
+    modules, aliases, seeds = list(config.modules), {}, list(config.seeds)
     for persona in personas:
-        packages += persona.packages
+        packages += names_for(persona.packages, family)
         tools.update(persona.tools)
         modules += persona.modules
         aliases.update(persona.aliases)
     for name, app in apps.items():
-        packages += app.apt
-        if app.apt_repo:
+        packages += app.dnf if fedora else app.apt
+        if fedora and app.dnf_repo:
+            dnf_repos[name] = app.dnf_repo
+        elif not fedora and app.apt_repo:
             repos[name] = app.apt_repo
         tools.update(app.mise)
+        if app.seed:
+            seeds.append(app.seed)
     cuda = gpu and config.nvidia.cuda
     return replace(
         config,
         apps=apps,
         packages=tuple(dict.fromkeys(packages)),
         apt_repos=repos,
+        dnf_repos=dnf_repos,
         tools=tools,
         modules=tuple(dict.fromkeys(modules)),
+        seeds=tuple(dict.fromkeys(seeds)),
         aliases={**aliases, **config.aliases},
         # Servers are reached over SSH: fonts belong on the client's terminal.
         fonts=config.fonts if holds["desktop"] else (),
@@ -402,35 +500,62 @@ def _check(config: Config, home_dir: Path | None) -> None:
         raise ConfigError(f"shells.default: {shells.default!r} must also be in shells.install")
 
     _check_modules("modules", config.modules, home_dir)
+    seed_dir = home_dir.parent / "seed" if home_dir is not None else None
+    _check_seeds("seeds", config.seeds, seed_dir)
+    for name, app in config.apps.items():
+        _check_seeds(f"apps.{name}.seed", (app.seed,) if app.seed else (), seed_dir)
     _check_aliases("aliases", config.aliases)
     if not _SWAP_SIZE.match(config.swap.size):
         raise ConfigError(f"swap.size: expected auto or a size such as 4G, got {config.swap.size!r}")
     for name in config.env:
         if not _ENV_NAME.match(name):
             raise ConfigError(f"env: invalid variable name {name!r}")
-    for name, repo in config.apt_repos.items():
-        if not _REPO_NAME.match(name):
-            raise ConfigError(f"apt_repos: invalid name {name!r} (use a-z, 0-9 and -)")
-        if not repo.packages:
-            raise ConfigError(f"apt_repos.{name}.packages: list at least one package")
+    _check_packages("packages", config.packages)
+    for kind, repos in (("apt_repos", config.apt_repos), ("dnf_repos", config.dnf_repos)):
+        for name, repo in repos.items():
+            if not _REPO_NAME.match(name):
+                raise ConfigError(f"{kind}: invalid name {name!r} (use a-z, 0-9 and -)")
+            if not repo.packages:
+                raise ConfigError(f"{kind}.{name}.packages: list at least one package")
 
     for name, app in config.apps.items():
         where = f"apps.{name}"
         if not _REPO_NAME.match(name):
             raise ConfigError(f"apps: invalid name {name!r} (use a-z, 0-9 and -)")
-        if not (app.apt or app.apt_repo or app.flatpak or app.deb or app.script or app.mise):
-            raise ConfigError(f"{where}: give at least one of apt, apt_repo, flatpak, deb, script, mise")
-        if app.apt_repo and not app.apt_repo.packages:
-            raise ConfigError(f"{where}.apt_repo.packages: list at least one package")
-        if app.apt_repo and name in config.apt_repos:
-            raise ConfigError(f"{where}: apt_repos.{name} already exists; rename one of them")
-        if app.deb and not app.deb.url:
-            raise ConfigError(f"{where}.deb.url: map at least one architecture to a URL")
+        if not (app.installable_on("debian") or app.installable_on("fedora")):
+            raise ConfigError(
+                f"{where}: give at least one of apt, apt_repo, dnf, dnf_repo, flatpak, deb, rpm, script, mise"
+            )
+        for kind, repo, repos in (
+            ("apt_repo", app.apt_repo, config.apt_repos),
+            ("dnf_repo", app.dnf_repo, config.dnf_repos),
+        ):
+            if repo and not repo.packages:
+                raise ConfigError(f"{where}.{kind}.packages: list at least one package")
+            if repo and name in repos:
+                raise ConfigError(
+                    f"{where}: {kind.replace('_repo', '_repos')}.{name} already exists; rename one of them"
+                )
+        for kind, download in (("deb", app.deb), ("rpm", app.rpm)):
+            if download and not download.url:
+                raise ConfigError(f"{where}.{kind}.url: map at least one architecture to a URL")
         clash = sorted(app.mise.keys() & config.tools.keys())
         if clash:
             raise ConfigError(f"{where}.mise: {', '.join(clash)} is also in tools; keep one")
 
     _check_personas(config, home_dir)
+
+
+def _check_packages(where: str, packages: tuple[Package, ...]) -> None:
+    for i, package in enumerate(packages):
+        if isinstance(package, Named) and not (package.apt or package.dnf):
+            raise ConfigError(f"{where}[{i}]: give an apt and/or a dnf name")
+
+
+def _check_seeds(where: str, seeds: tuple[str, ...], seed_dir: Path | None) -> None:
+    for seed in seeds:
+        if seed_dir is not None and not (seed_dir / seed).is_dir():
+            raise ConfigError(f"{where}: no such seed {seed!r} (expected a folder seed/{seed}/)")
 
 
 def _check_modules(where: str, modules: tuple[str, ...], home_dir: Path | None) -> None:
@@ -463,6 +588,7 @@ def _check_personas(config: Config, home_dir: Path | None) -> None:
                 raise ConfigError(f"{where}.apps: no such app {app!r}")
             if "persona" not in config.apps[app].when:
                 raise ConfigError(f"apps.{app}.when: add `persona` ({where} lists this app)")
+        _check_packages(f"{where}.packages", persona.packages)
         _check_modules(f"{where}.modules", persona.modules, home_dir)
         _check_aliases(f"{where}.aliases", persona.aliases)
         # Personas combine, so a tool must have one version wherever it is named.

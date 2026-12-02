@@ -1,0 +1,6 @@
+# GitHub CLI settings. Logins live in hosts.yml, which is never stored here (run `gh auth login`).
+version: 1
+git_protocol: https
+prompt: enabled
+aliases:
+    co: pr checkout

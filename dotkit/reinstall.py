@@ -8,33 +8,37 @@ from functools import partial
 from .config import ConfigError
 from .system import run
 from .tasks import Change, Context
-from .tasks.apps import install_deb, install_flatpak, run_script
+from .tasks.apps import download_for, install_flatpak, run_script
 
 
 def plan(ctx: Context, names: Iterable[str]) -> list[Change]:
-    """Changes that reinstall each name: an entry in `apps`, a mise tool or an apt
-    package, as resolved for this machine."""
+    """Changes that reinstall each name: an entry in `apps`, a mise tool or a
+    system package, as resolved for this machine."""
     config = ctx.config
     changes: list[Change] = []
     for name in names:
         app = config.apps.get(name)
         if app:
-            packages = [*app.apt, *(app.apt_repo.packages if app.apt_repo else ())]
-            changes += [_apt(ctx, package) for package in packages]
+            fedora = ctx.facts.family == "fedora"
+            repo = app.dnf_repo if fedora else app.apt_repo
+            packages = [*(app.dnf if fedora else app.apt), *(repo.packages if repo else ())]
+            changes += [_native(ctx, package) for package in packages]
             changes += [_mise(tool) for tool in app.mise]
             if app.flatpak:
                 summary = f"reinstall {name} (flatpak {app.flatpak})"
                 changes.append(Change(summary, partial(install_flatpak, app.flatpak, reinstall=True)))
-            url = app.deb.url.get(ctx.facts.arch) if app.deb else None
-            if app.deb and url:
-                changes.append(Change(f"reinstall {name} (.deb)", partial(install_deb, ctx, app.deb, url)))
-            if app.script:
+            download = download_for(ctx, app)
+            url = download.url.get(ctx.facts.arch) if download else None
+            if download and url:
+                install = partial(download.install, ctx, download.source, url)
+                changes.append(Change(f"reinstall {name} (.{download.ext})", install))
+            if app.script and app.script.suits(ctx.facts.family):
                 summary = f"reinstall {name} (script {app.script.url})"
                 changes.append(Change(summary, partial(run_script, app.script)))
         elif name in config.tools:
             changes.append(_mise(name))
         elif name in config.packages:
-            changes.append(_apt(ctx, name))
+            changes.append(_native(ctx, name))
         else:
             raise ConfigError(
                 f"reinstall: {name!r} is not an app, tool or package in this machine's config "
@@ -43,8 +47,9 @@ def plan(ctx: Context, names: Iterable[str]) -> list[Change]:
     return changes
 
 
-def _apt(ctx: Context, package: str) -> Change:
-    return Change(f"reinstall {package} (apt)", partial(ctx.apt.install, [package], reinstall=True))
+def _native(ctx: Context, package: str) -> Change:
+    summary = f"reinstall {package} ({ctx.facts.pm_name})"
+    return Change(summary, partial(ctx.pm.install, [package], reinstall=True))
 
 
 def _mise(tool: str) -> Change:

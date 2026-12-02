@@ -4,7 +4,7 @@ Sets up a fresh machine in one command. Safe to run again: it only changes what 
 
 ## Linux
 
-Debian-based systems only: Debian 12+, Ubuntu 24.04+, Linux Mint 22+, WSL.
+Debian-based systems (Debian 12+, Ubuntu 24.04+, Linux Mint 22+, WSL) and Fedora 42+. The same `config.yaml` drives both: [what differs](MANAGING.md#debian-family-and-fedora).
 
 1. Open a terminal as your normal user (not `sudo`).
 2. Run:

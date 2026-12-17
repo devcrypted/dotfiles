@@ -47,6 +47,7 @@ run changes nothing.
 | `home/<module>/` | Config files symlinked into `$HOME`. |
 | `seed/<name>/` | Files copied into `$HOME` only where absent (apps that rewrite their config, e.g. Brave). |
 | `dotkit/pm.py`, `apt.py`, `dnf.py` | The package-manager interface and its two backends; tasks use `ctx.pm`, never apt or dnf directly. |
+| `data/` | Generated reference data, e.g. `nvidia-gpus.json` (regenerate with its script in `scripts/`). |
 | `etc/` | System files installed under `/etc` by a task (e.g. the btrfs balance timer units). |
 | `desktop/cinnamon/`, `scripts/mint/` | Mint desktop look and hardening. Never commit location or device IDs from dconf. `harden.sh` preview lines start with `~`; keep that. |
 | `windows/` | `install.ps1` (winget apps: `packages.json` is the base, `personas.json` the toolsets; WSL; `harden.ps1`). Persona names match `config.yaml`, plus Windows-only `devops` (tests enforce it). |

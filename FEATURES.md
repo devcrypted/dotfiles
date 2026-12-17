@@ -24,8 +24,8 @@ They run again when their config section changes or with `--rerun <task>`.
 | `snapshots` | one-time | Sets up whichever snapshot tool `apps` installed: Timeshift on the Debian family, Snapper (+ Btrfs Assistant on desktops) on Fedora, whose default subvolume names Timeshift's btrfs mode can't use. `snapshots.keep` (default: 2 weekly, 1 monthly) becomes Timeshift's schedule and counts, or Snapper's timeline limits with its timeline and cleanup timers on. `snapshots.exclude` goes into Timeshift's exclude list, which only rsync mode (ext4) uses; on btrfs the `btrfs` task keeps those folders out. With no Timeshift config yet it writes one for the root device. Runs again when `snapshots` changes or a snapshot tool gets installed. |
 | `seeds` | always | Copies each file in `seed/<name>/` (named in `seeds`, or by an app's `seed`) to the same path in `$HOME` only where nothing exists yet, for apps that rewrite their own settings such as Brave. An existing file is never touched. |
 | `cinnamon` | one-time | Only on a Linux Mint Cinnamon desktop whose profile said yes to the saved desktop look. Downloads the `cinnamon.applets` and `cinnamon.themes` from [Cinnamon Spices](https://cinnamon-spices.linuxmint.com), installs `cinnamon.packages`, copies the saved applet settings in `desktop/cinnamon/spices/` and loads `desktop/cinnamon/dconf.ini` (panels, themes, shortcuts, gestures, Nemo). Runs again when either changes; `scripts/mint/cinnamon-capture.sh` saves the current desktop into the repo. |
-| `docker` | always | Installs Docker Engine (with buildx and compose) from download.docker.com (apt or dnf repo; on Fedora it also enables the service) unless a `docker` CLI already exists. If the existing Docker lacks buildx, installs the matching package. Adds you to the `docker` group. |
-| `nvidia` | one-time | When the profile says yes to the GPU and an NVIDIA GPU is present (and not WSL): installs the open or proprietary driver (`ubuntu-drivers` on Ubuntu/Mint, the CUDA repo on Debian, RPM Fusion's `akmod-nvidia` on Fedora, with a Secure Boot note) unless a driver of that flavor is already running or installed, plus `nvidia-container-toolkit` registered with Docker when Docker is installed. |
+| `docker` | always | Installs Docker Engine (with buildx and compose) from download.docker.com (apt or dnf repo; on Fedora it also enables the service) unless a `docker` CLI already exists. Podman's `podman-docker` wrapper doesn't count: the plan shows it replaced, and it is removed before Docker installs (the two conflict). If the existing Docker lacks buildx, installs the matching package. Adds you to the `docker` group. Never in a container (see [Hardware](#hardware-and-compatibility)). |
+| `nvidia` | one-time | When the profile says yes to the GPU and the machine has an NVIDIA GPU (not WSL or a container): installs the driver its generation can load. `nvidia.flavor: auto` (default) takes the open driver for GTX 16/RTX and newer and the proprietary 580 branch for GTX 10 and older (`nvidia.legacy`); older GPUs get none, with a note. Through `ubuntu-drivers` on Ubuntu/Mint, the CUDA repo on Debian, RPM Fusion's akmods on Fedora. With Secure Boot on, the module-signing key is prepared and queued with `mokutil`, and the next boot asks to enroll it. Hybrid laptops get `switcheroo-control` and PRIME on-demand, so the built-in GPU drives the display. Also installs `nvidia-container-toolkit` registered with Docker when Docker is installed. |
 | `cuda` | always | Same conditions, WSL included, with `nvidia.cuda: true`: installs `cuda-toolkit` from NVIDIA's apt or dnf repo for this release and puts `/usr/local/cuda/bin` on `PATH`. Skipped when any working `nvcc` exists, however it was installed. An interrupted install is finished from the packages already downloaded instead of starting over, and every install is checked by running `nvcc --version`. |
 | `ssh` | one-time | Creates `~/.ssh/id_ed25519` if it doesn't exist. |
 | `sudo` | always | Off by default. `sudo_nopasswd: true` (set it per machine in `config.local.yaml`) adds a `visudo`-validated `/etc/sudoers.d/90-dotfiles`; switching it back to `false` removes it. |
@@ -59,6 +59,22 @@ without asking and are saved too: `--role desktop|server`, `--persona node,k8s` 
 defaults for anything not given. Without a terminal (CI, cloud-init) the detected
 defaults are used and saved. `config.yaml` can still veto: `docker.enabled: false` or
 `nvidia.enabled: false` wins over a profile that says yes.
+
+## Hardware and compatibility
+
+Every run detects the machine first, without root: CPU (x86-64 or ARM64), physical, VM,
+WSL or container, the GPU and its generation, laptop or not, two GPUs (hybrid), Secure Boot
+and RAM. NVIDIA generations come from `data/nvidia-gpus.json`, generated from NVIDIA's own
+`supported-gpus.json` by `scripts/nvidia-gpu-table.py`. `./install.sh hardware` prints all
+of it, with a website link pre-filled with this hardware.
+
+Apps, personas and built-in options (`rules:` in `config.yaml`) can say what they
+**require** (facts), **need** (options switched on with them), **conflict** with, and
+**warn** about (RAM below a minimum). What doesn't fit the machine is skipped before
+anything changes, and the run summary says why, e.g. `skipped bitwarden: Needs a 64-bit
+Intel/AMD CPU (x86-64) (this machine: an ARM64 CPU)`. The website disables the same
+options with the same words: both run `tests/rules_cases.json`. How to write rules:
+[MANAGING.md](MANAGING.md#compatibility-rules).
 
 ## Shell features (bash, zsh, fish)
 

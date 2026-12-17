@@ -144,6 +144,27 @@ CLI tools every machine gets stay in `packages:` (apt/dnf, preferred) or `tools:
 Removing an app stops it from being installed on new machines. Only its `mise` tools
 are uninstalled; apt packages, flatpaks and debs stay until you remove them by hand.
 
+## Compatibility rules
+
+An app that can't work everywhere says so in `config.yaml`, and the installer and the website
+both respect it ([how it works](FEATURES.md#hardware-and-compatibility)):
+
+```yaml
+apps:
+  bitwarden:
+    requires: {arch: [amd64]}  # every fact listed must have one of the values
+    needs: [docker]            # options switched on with it
+    conflicts: [other-app]     # can't be on together
+    warns: {ram_gb: 16}        # allowed, with a warning below this
+```
+
+Facts: `arch`, `virt`, `gpu`, `hybrid`, `laptop`, `secure_boot`, `family`, `distro`, `role`;
+their values and wording are in `dotkit/rules.py` (`LABELS`). Built-in options (Docker,
+NVIDIA, CUDA, the container toolkit, hardening, Cinnamon) have theirs under `rules:`. When
+adding an app, check which CPU architectures its source publishes (Flathub lists them per
+app); x86-64 only means `requires: {arch: [amd64]}`. A new rule case belongs in
+`tests/rules_cases.json`, which both implementations run.
+
 ## Debian family and Fedora
 
 One `config.yaml` serves both. A package is a plain name, or `{apt: x, dnf: y}` when the names

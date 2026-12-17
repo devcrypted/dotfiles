@@ -391,6 +391,8 @@ nvidia:
   hybrid_packages: [switcheroo-control] # laptops with two GPUs: run apps on the NVIDIA GPU on request
   container_toolkit: true # GPU access from Docker containers (when Docker is installed)
   cuda: true # CUDA toolkit from NVIDIA's repo (on WSL too)
+site: https://dot.kamal.sh # the configurator website (web/); `./install.sh hardware` links to it
+
 # Compatibility rules for built-in options (spec 0010). Apps and personas take the same keys:
 #   requires: {fact: [values]}  the machine must have one of the values for every fact
 #   needs: [options]            switched on with it (and said so)

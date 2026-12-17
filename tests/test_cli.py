@@ -114,3 +114,19 @@ def test_a_closed_output_pipe_is_not_reported_as_a_task_failure(make_ctx):
 
     with pytest.raises(BrokenPipeError):
         cli.Runner(make_ctx(), _args("plan")).run([Quiet("a")])
+
+
+def test_hardware_prints_the_facts_and_a_prefilled_website_link(monkeypatch, capsys):
+    from dataclasses import replace as _replace
+
+    from conftest import FACTS
+
+    from dotkit.hardware import Hardware
+
+    hw = Hardware(gpu="nvidia-legacy", hybrid=True, laptop=True, secure_boot=True, ram_gb=16, root_fs="btrfs")
+    monkeypatch.setattr(cli, "detect", lambda: _replace(FACTS, distro_id="fedora", hardware=hw))
+    assert cli.main(["hardware"]) == 0
+    out = capsys.readouterr().out
+    assert "GPU          an older NVIDIA GPU (GTX 10 or older), hybrid laptop" in out
+    assert "Secure Boot  on" in out
+    assert "https://dot.kamal.sh/?os=fedora&gpu=nvidia-legacy&hybrid=1&arch=amd64&machine=laptop" in out

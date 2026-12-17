@@ -12,9 +12,10 @@ from pathlib import Path
 
 import yaml
 
-from . import catalog, onboard, presets, reinstall, system
+from . import catalog, onboard, presets, reinstall, rules, system
 from .adopt import AdoptError, adopt
 from .config import Config, ConfigError, Profile, apply_rules, gaps, load, resolve
+from .hardware import link_query
 from .pm import package_manager
 from .state import State, fingerprint
 from .system import CommandError, Facts, UnsupportedSystem, detect, sudo
@@ -33,6 +34,8 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     if args.command == "adopt":
         return _adopt(args)
+    if args.command == "hardware":
+        return _hardware(args)
     if args.command == "catalog":
         try:
             print(catalog.dump(REPO, args.names[0] if args.names else "web"), end="")
@@ -84,7 +87,18 @@ def _parse(argv: list[str] | None) -> argparse.Namespace:
         "command",
         nargs="?",
         default="apply",
-        choices=("apply", "plan", "status", "upgrade", "reinstall", "setup", "cloud", "adopt", "catalog"),
+        choices=(
+            "apply",
+            "plan",
+            "status",
+            "upgrade",
+            "reinstall",
+            "setup",
+            "cloud",
+            "adopt",
+            "catalog",
+            "hardware",
+        ),
         help="apply changes (default), show planned changes, summarise each task, "
         "apply and also upgrade everything installed (apt or dnf, mise tools, flatpaks, .debs and .rpms), "
         "reinstall the named apps, tools or packages, "
@@ -266,6 +280,39 @@ def _context(args: argparse.Namespace) -> Context:
     for note in rule_notes:
         ctx.note(note)
     return ctx
+
+
+LINK_OS = {"linuxmint": "mint", "ubuntu": "ubuntu", "debian": "debian", "fedora": "fedora"}
+
+
+def _hardware(args: argparse.Namespace) -> int:
+    """Print what this machine is (spec 0010) and a website link pre-filled with it."""
+    facts = detect()
+    hw = facts.hardware
+    words = rules.LABELS
+    gpu = words["gpu"][hw.gpu] + (", hybrid laptop" if hw.hybrid else "")
+    rows = [
+        ("System", facts.pretty),
+        ("CPU", words["arch"][hw.arch]),
+        (
+            "Machine",
+            words["virt"][hw.virt] if hw.virt != "none" else ("a laptop" if hw.laptop else "a desktop"),
+        ),
+        ("GPU", gpu + (f" [{hw.nvidia_device}]" if hw.nvidia_device else "")),
+        ("Secure Boot", "on" if hw.secure_boot else "off"),
+        ("RAM", f"{hw.ram_gb} GB"),
+        ("Root disk", hw.root_fs or "unknown"),
+    ]
+    for name, value in rows:
+        print(f"{name:<12} {value}")
+    try:
+        site = load(_config_path(args), home_dir=REPO / "home").site
+    except ConfigError:
+        site = ""
+    if site:
+        query = link_query(hw, os=LINK_OS.get(facts.distro_id, facts.distro))
+        print(f"\nOpen the configurator with this hardware:\n  {site.rstrip('/')}/?{query}")
+    return 0
 
 
 def _profile(

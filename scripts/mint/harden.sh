@@ -82,7 +82,7 @@ change() {
 }
 as_root() { sudo "$@"; }
 on_apply() { if ((APPLY)); then "$@"; fi; } # follow-up step of a change just made
-installed() { dpkg-query -W -f='${db:Status-Abbrev}' "$1" 2>/dev/null | grep -q '^ii'; }
+installed() { grep -q '^ii' <<<"$(dpkg-query -W -f='${db:Status-Abbrev}' "$1" 2>/dev/null)"; }
 # installed_matching PATTERN...: installed package names matching apt globs.
 installed_matching() {
   local p

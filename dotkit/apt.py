@@ -93,6 +93,9 @@ class Apt:
         # Some vendor packages (Brave, VS Code, Chrome) add their own source on install.
         self.drop_duplicates()
 
+    def remove(self, packages: Iterable[str]) -> None:
+        run(["apt-get", "remove", "-y", *packages], root=True, env=_NONINTERACTIVE)
+
     def upgrade(self) -> None:
         self.update()
         run(

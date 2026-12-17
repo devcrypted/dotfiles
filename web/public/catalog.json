@@ -149,7 +149,12 @@
         "families": [
           "debian",
           "fedora"
-        ]
+        ],
+        "requires": {
+          "arch": [
+            "amd64"
+          ]
+        }
       },
       "zed": {
         "about": "Fast editor with built-in AI",
@@ -179,7 +184,12 @@
         "families": [
           "debian",
           "fedora"
-        ]
+        ],
+        "requires": {
+          "arch": [
+            "amd64"
+          ]
+        }
       },
       "jan": {
         "about": "Offline local-LLM chat app",
@@ -190,7 +200,15 @@
         "families": [
           "debian",
           "fedora"
-        ]
+        ],
+        "requires": {
+          "arch": [
+            "amd64"
+          ]
+        },
+        "warns": {
+          "ram_gb": 16
+        }
       },
       "podman-desktop": {
         "about": "Containers GUI (Podman)",

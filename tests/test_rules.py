@@ -133,3 +133,16 @@ def test_low_ram_warns_but_keeps_the_app(tmp_path):
     kept, notes = apply_rules(config, _facts(ram_gb="4"))
     assert "zed" in kept.apps
     assert "zed: Works best with 8 GB of RAM or more (this machine: 4 GB)" in notes
+
+
+def test_every_app_runs_on_arm64_or_says_it_needs_x86():
+    """A .deb/.rpm download without an arm64 build must declare `requires: {arch: [amd64]}`.
+    Flathub and vendor-repo architectures are checked when an app is added (add-app skill)."""
+    apps = load(Path("config.yaml"), home_dir=Path("home")).apps
+    for name, app in apps.items():
+        downloads = [d for d in (app.deb, app.rpm) if d]
+        if downloads and not all("arm64" in d.url for d in downloads):
+            assert app.requires.get("arch") == ("amd64",), f"{name}: no arm64 download, declare arch"
+    # Audited (spec 0010): these publish x86-64 builds only.
+    for name in ("bitwarden", "todoist", "jan"):
+        assert apps[name].requires.get("arch") == ("amd64",), name

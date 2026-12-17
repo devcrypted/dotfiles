@@ -226,6 +226,7 @@ apps:
   bitwarden: # no apt repo, so `./install.sh upgrade` refetches the .deb
     about: Password manager
     when: [desktop]
+    requires: {arch: [amd64]} # Bitwarden publishes x86-64 packages only
     deb:
       package: bitwarden
       url: {amd64: "https://bitwarden.com/download/?app=desktop&platform=linux&variant=deb"}
@@ -238,8 +239,8 @@ apps:
     script: {command: zed, url: https://zed.dev/install.sh}
   # Flatpak only: these vendors publish no apt package, repo or .deb.
   whatsie: {about: WhatsApp client, when: [desktop], flatpak: com.ktechpit.whatsie}
-  todoist: {about: Todoist task manager, when: [desktop], flatpak: com.todoist.Todoist}
-  jan: {about: Offline local-LLM chat app, when: [desktop, heavy], flatpak: ai.jan.Jan}
+  todoist: {about: Todoist task manager, when: [desktop], requires: {arch: [amd64]}, flatpak: com.todoist.Todoist} # x86-64 only on Flathub
+  jan: {about: Offline local-LLM chat app, when: [desktop, heavy], requires: {arch: [amd64]}, warns: {ram_gb: 16}, flatpak: ai.jan.Jan} # x86-64 only on Flathub
   podman-desktop:
     about: Containers GUI (Podman)
     when: [desktop, heavy]

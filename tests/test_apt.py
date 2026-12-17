@@ -86,3 +86,14 @@ def test_drop_duplicates_removes_only_ours(sources, monkeypatch):
     monkeypatch.setattr(Apt, "remove_repo", lambda self, name: removed.append(name))
     a.drop_duplicates()
     assert removed == ["brave"]
+
+
+def test_remove_uninstalls_packages(monkeypatch):
+    from conftest import FACTS
+
+    from dotkit.apt import Apt
+
+    calls = []
+    monkeypatch.setattr(apt, "run", lambda argv, **kw: calls.append(list(argv)))
+    Apt(FACTS).remove(["podman-docker"])
+    assert calls == [["apt-get", "remove", "-y", "podman-docker"]]

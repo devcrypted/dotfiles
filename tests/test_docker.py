@@ -94,3 +94,19 @@ def test_debian_family_never_runs_systemctl_for_docker(make_ctx, monkeypatch):
     monkeypatch.setattr(docker, "run", lambda argv, **kw: log.append(("run", argv)))
     docker._install(make_ctx(Config(docker=Docker(enabled=True))))
     assert log == [("repo", docker.REPOS["debian"]), ("install", docker.PACKAGES)]
+
+
+def test_podmans_docker_shim_is_replaced_by_docker_engine(ctx, monkeypatch):
+    # `docker` exists, but it is podman-docker's wrapper: Docker CE conflicts with it (spec 0010).
+    _setup(monkeypatch)
+    monkeypatch.setattr(Apt, "installed", staticmethod(lambda names: {"podman-docker"} & set(names)))
+    calls = []
+    monkeypatch.setattr(Apt, "remove", staticmethod(lambda names: calls.append(("remove", list(names)))))
+    monkeypatch.setattr(Apt, "ensure", staticmethod(lambda name, repo: calls.append(("ensure", name))))
+    monkeypatch.setattr(
+        Apt, "install", staticmethod(lambda names, reinstall=False: calls.append(("install",)))
+    )
+    [change] = DockerTask().plan(ctx)
+    assert change.summary == "replace podman-docker (Podman's docker command) with Docker Engine"
+    change.apply()
+    assert calls[0] == ("remove", ["podman-docker"]) and ("install",) in calls

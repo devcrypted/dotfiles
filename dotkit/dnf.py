@@ -60,6 +60,10 @@ class Dnf:
         run(["dnf", "reinstall" if reinstall else "install", "-y", *packages], root=True)
 
     @staticmethod
+    def remove(packages: Iterable[str]) -> None:
+        run(["dnf", "remove", "-y", *packages], root=True)
+
+    @staticmethod
     def upgrade() -> None:
         run(["dnf", "upgrade", "-y", "--refresh"], root=True)
 

@@ -381,7 +381,13 @@ docker:
   enabled: true # an existing docker install (docker.io, Docker Desktop) is kept
 nvidia:
   enabled: auto # auto = NVIDIA GPU present and not WSL (WSL uses the Windows driver)
-  flavor: open # open | proprietary
+  # auto: open for GTX 16/RTX and newer, the proprietary 580 branch for GTX 10 and older,
+  # nothing for older still (no current driver). Or force open | proprietary.
+  flavor: auto
+  # The last driver for GTX 10 and older; the first package that exists is installed
+  # (RPM Fusion's main akmod-nvidia is 580 until it moves on and adds -580xx).
+  legacy: {apt: [cuda-drivers-580], dnf: [akmod-nvidia-580xx, akmod-nvidia]}
+  hybrid_packages: [switcheroo-control] # laptops with two GPUs: run apps on the NVIDIA GPU on request
   container_toolkit: true # GPU access from Docker containers (when Docker is installed)
   cuda: true # CUDA toolkit from NVIDIA's repo (on WSL too)
 # Compatibility rules for built-in options (spec 0010). Apps and personas take the same keys:

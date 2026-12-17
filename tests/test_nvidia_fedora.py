@@ -59,7 +59,9 @@ def test_the_open_driver_is_installed_through_rpm_fusion(box):
         ("install", ["akmod-nvidia", "xorg-x11-drv-nvidia-cuda"]),
         ("run", ["akmods", "--force"]),
     ]
-    assert any("Secure Boot" in n and "reboot" in n for n in ctx.notes)
+    assert any("modinfo -F version nvidia" in n and "reboot" in n for n in ctx.notes)
+    # Secure Boot is off on this machine: no key work (spec 0010; see test_nvidia_hardware.py).
+    assert not any(entry[1][0] in ("kmodgenca", "mokutil") for entry in box.log if entry[0] == "run")
 
 
 def test_the_proprietary_flavor_skips_the_open_kernel_module_macro(box):

@@ -59,6 +59,7 @@ def run(
     cwd: Path | None = None,
     progress: Parser | None = None,
     calls_sudo: bool = False,
+    interactive: bool = False,
 ) -> subprocess.CompletedProcess[str]:
     """Run ``argv`` and return the result with stdout/stderr captured as text.
 
@@ -79,7 +80,11 @@ def run(
         sudo.ensure()
     if root and os.geteuid() != 0:
         cmd = ["sudo", *cmd]
-    if verbose:
+    if interactive:
+        # The command talks to the person (e.g. mokutil asking for a password): no status
+        # line, and stdin, stdout and stderr stay the terminal's.
+        result = subprocess.run(cmd, cwd=cwd, text=True, check=False)
+    elif verbose:
         print(f"      $ {shlex.join(cmd)}", flush=True)
         result = subprocess.run(cmd, input=input, cwd=cwd, text=True, check=False)
     else:

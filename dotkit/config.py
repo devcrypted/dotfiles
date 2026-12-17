@@ -104,9 +104,12 @@ class Docker:
 @dataclass(frozen=True)
 class Nvidia:
     enabled: bool | Literal["auto"] = "auto"
-    flavor: Literal["open", "proprietary"] = "open"
+    # auto: open for GPUs that support it, the proprietary legacy branch for older ones (spec 0010)
+    flavor: Literal["auto", "open", "proprietary"] = "auto"
     container_toolkit: bool = False
     cuda: bool = False
+    legacy: dict[str, tuple[str, ...]] = field(default_factory=dict)  # apt/dnf: the first available is used
+    hybrid_packages: tuple[str, ...] = ()  # laptops whose display runs on the integrated GPU
 
 
 @dataclass(frozen=True)

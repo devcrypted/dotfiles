@@ -14,7 +14,7 @@ import yaml
 
 from . import catalog, onboard, presets, reinstall, system
 from .adopt import AdoptError, adopt
-from .config import Config, ConfigError, Profile, gaps, load, resolve
+from .config import Config, ConfigError, Profile, apply_rules, gaps, load, resolve
 from .pm import package_manager
 from .state import State, fingerprint
 from .system import CommandError, Facts, UnsupportedSystem, detect, sudo
@@ -250,6 +250,7 @@ def _context(args: argparse.Namespace) -> Context:
     config = load(config_path, overlay, home_dir=REPO / "home", profile=profile_path, preset=preset)
     facts = detect()
     config = _profile(args, config, facts, profile_path, preset, ref)
+    config, rule_notes = apply_rules(config, facts.rule_facts())
     home = Path.home()
     ctx = Context(
         config=resolve(config, nvidia_gpu=facts.nvidia_gpu, family=facts.family),
@@ -262,6 +263,8 @@ def _context(args: argparse.Namespace) -> Context:
     )
     for gap in gaps(config, facts.family, nvidia_gpu=facts.nvidia_gpu):
         ctx.note(f"skipped {gap}")
+    for note in rule_notes:
+        ctx.note(note)
     return ctx
 
 

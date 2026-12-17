@@ -8,13 +8,14 @@ from __future__ import annotations
 
 import re
 import types
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field, fields, is_dataclass, replace
 from pathlib import Path
 from typing import Any, Literal, Union, get_args, get_origin, get_type_hints
 
 import yaml
 
+from . import rules
 from .system import PACKAGE_MANAGERS
 
 Shell = Literal["fish", "zsh", "bash"]
@@ -147,6 +148,18 @@ class Script:
 
 
 @dataclass(frozen=True)
+class Rule:
+    """When an option fits a machine (spec 0010). Apps and personas carry the same fields."""
+
+    # Compatibility rules (spec 0010; dotkit/rules.py): facts it requires, options it needs
+    # switched on, options it can't run with, and soft minimums such as RAM.
+    requires: dict[str, tuple[str, ...]] = field(default_factory=dict)
+    needs: tuple[str, ...] = ()
+    conflicts: tuple[str, ...] = ()
+    warns: dict[str, int] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
 class Persona:
     """A named toolset for one kind of work (e.g. Node.js development). A machine's
     profile selects any number of them; `resolve` adds their parts to the base config."""
@@ -158,6 +171,16 @@ class Persona:
     apps: tuple[str, ...] = ()  # names from `apps` whose `when` lists `persona`
     modules: tuple[str, ...] = ()  # home/<module>/ to link
     aliases: dict[str, str] = field(default_factory=dict)
+    # Compatibility rules (spec 0010; dotkit/rules.py): facts it requires, options it needs
+    # switched on, options it can't run with, and soft minimums such as RAM.
+    requires: dict[str, tuple[str, ...]] = field(default_factory=dict)
+    needs: tuple[str, ...] = ()
+    conflicts: tuple[str, ...] = ()
+    warns: dict[str, int] = field(default_factory=dict)
+
+    @property
+    def rule(self) -> Rule:
+        return Rule(self.requires, self.needs, self.conflicts, self.warns)
 
 
 @dataclass(frozen=True)
@@ -179,6 +202,16 @@ class App:
     script: Script | None = None
     mise: dict[str, str] = field(default_factory=dict)
     seed: str = ""  # a folder under seed/ copied into $HOME when this app is installed
+    # Compatibility rules (spec 0010; dotkit/rules.py): facts it requires, options it needs
+    # switched on, options it can't run with, and soft minimums such as RAM.
+    requires: dict[str, tuple[str, ...]] = field(default_factory=dict)
+    needs: tuple[str, ...] = ()
+    conflicts: tuple[str, ...] = ()
+    warns: dict[str, int] = field(default_factory=dict)
+
+    @property
+    def rule(self) -> Rule:
+        return Rule(self.requires, self.needs, self.conflicts, self.warns)
 
     def installable_on(self, family: str) -> bool:
         """True when some source of this app works on ``family``."""
@@ -283,6 +316,7 @@ class Config:
     blocked_words: tuple[str, ...] = ()
     apps: dict[str, App] = field(default_factory=dict)
     personas: dict[str, Persona] = field(default_factory=dict)
+    rules: dict[str, Rule] = field(default_factory=dict)  # built-in options (rules.BUILTIN_OPTIONS)
     profile: Profile | None = None
     preset: str = ""  # name of the preset layered in (set by load(), never in a file)
 
@@ -374,6 +408,85 @@ def _selected(config: Config, nvidia_gpu: bool):
         and all(name in listed if c == "persona" else holds[c] for c in app.when)
     }
     return profile, gpu, personas, docker, holds, apps
+
+
+def apply_rules(config: Config, facts: Mapping[str, str]) -> tuple[Config, list[str]]:
+    """Fit the config to this machine (spec 0010): drop the apps, personas and built-in
+    options whose rules its facts rule out, switch on what a kept app needs, and return one
+    note per change. Only options the machine asked for get a note."""
+    profile = config.profile or Profile()
+    ctx = {**facts, "role": profile.role}
+    _, _, _, docker_on, _, selected = _selected(config, facts.get("gpu", "").startswith("nvidia"))
+    nvidia_on = profile.gpu and config.nvidia.enabled is not False
+    wanted = {
+        "docker": docker_on,
+        "nvidia": nvidia_on,
+        "cuda": nvidia_on and config.nvidia.cuda,
+        "container_toolkit": nvidia_on and config.nvidia.container_toolkit and docker_on,
+        "harden": profile.harden != "none",
+        "cinnamon": profile.cinnamon and config.cinnamon.enabled,
+    }
+    on = {name for name, want in wanted.items() if want} | set(selected) | set(profile.personas)
+    notes: list[str] = []
+    blocked = set()
+    for name in rules.BUILTIN_OPTIONS:
+        reasons = rules.check(config.rules[name], ctx, on) if name in config.rules else []
+        if reasons:
+            blocked.add(name)
+            if wanted[name]:
+                notes.append(f"skipped {name}: {'; '.join(reasons)}")
+    if not config.docker.enabled:
+        blocked.add("docker")  # vetoed in config: nothing may switch it on
+    on -= blocked
+    switched: set[str] = set()
+    apps = {}
+    for name, app in config.apps.items():
+        reasons = rules.check(app.rule, ctx, on)
+        for need in rules.switch_on(app.rule, on | switched):
+            if need in blocked or need not in ("docker",):
+                reasons.append(f"needs {need}, which this machine can't run")
+            elif name in selected:
+                switched.add(need)
+                notes.append(f"switched on {need}: {name} needs it")
+        if reasons:
+            if name in selected:
+                notes.append(f"skipped {name}: {'; '.join(reasons)}")
+            continue
+        apps[name] = app
+        if name in selected:
+            notes += [f"{name}: {w}" for w in rules.warnings(app.rule, ctx)]
+    personas = []
+    for name in profile.personas:
+        reasons = rules.check(config.personas[name].rule, ctx, on) if name in config.personas else []
+        if reasons:
+            notes.append(f"skipped persona {name}: {'; '.join(reasons)}")
+        else:
+            personas.append(name)
+    docker_blocked = "docker" in blocked and config.docker.enabled
+    kept_profile = replace(
+        profile,
+        personas=tuple(personas),
+        docker=(profile.docker or "docker" in switched) and not docker_blocked,
+        harden="none" if "harden" in blocked else profile.harden,
+    )
+    nvidia_off = "nvidia" in blocked
+    nvidia = replace(
+        config.nvidia,
+        enabled=False if nvidia_off else config.nvidia.enabled,
+        cuda=config.nvidia.cuda and not nvidia_off and "cuda" not in blocked,
+        container_toolkit=config.nvidia.container_toolkit and not nvidia_off and "docker" not in blocked,
+    )
+    return (
+        replace(
+            config,
+            apps=apps,
+            profile=kept_profile,
+            docker=replace(config.docker, enabled=config.docker.enabled and not docker_blocked),
+            nvidia=nvidia,
+            cinnamon=replace(config.cinnamon, enabled=config.cinnamon.enabled and "cinnamon" not in blocked),
+        ),
+        notes,
+    )
 
 
 def gaps(config: Config, family: str, *, nvidia_gpu: bool) -> list[str]:
@@ -558,6 +671,35 @@ def _convert(tp: Any, value: Any, where: str) -> Any:
     raise TypeError(f"unsupported config type {tp!r}")  # programming error, not user error
 
 
+def _check_rule(where: str, rule: Any, options: set[str]) -> None:
+    for key, values in rule.requires.items():
+        if key not in rules.LABELS:
+            raise ConfigError(f"{where}.requires: unknown fact {key!r} (known: {', '.join(rules.LABELS)})")
+        for value in values:
+            if value not in rules.LABELS[key]:
+                known = ", ".join(rules.LABELS[key])
+                raise ConfigError(f"{where}.requires.{key}: unknown value {value!r} (known: {known})")
+    for kind in ("needs", "conflicts"):
+        for name in getattr(rule, kind):
+            if name not in options:
+                raise ConfigError(f"{where}.{kind}: unknown option {name!r}")
+    for key in rule.warns:
+        if key not in rules.WARNS:
+            raise ConfigError(f"{where}.warns: unknown key {key!r} (known: {', '.join(rules.WARNS)})")
+
+
+def _check_rules(config: Config) -> None:
+    options = set(config.apps) | set(config.personas) | set(rules.BUILTIN_OPTIONS)
+    for name in config.rules:
+        if name not in rules.BUILTIN_OPTIONS:
+            raise ConfigError(
+                f"rules: {name!r} is not a built-in option ({', '.join(rules.BUILTIN_OPTIONS)})"
+            )
+    for kind, items in (("apps", config.apps), ("personas", config.personas), ("rules", config.rules)):
+        for name, item in items.items():
+            _check_rule(f"{kind}.{name}", item, options)
+
+
 def _check_snapshots(snapshots: Snapshots) -> None:
     for kind, count in vars(snapshots.keep).items():
         if count < 0:
@@ -584,6 +726,7 @@ def _check(config: Config, home_dir: Path | None) -> None:
     if not _SWAP_SIZE.match(config.swap.size):
         raise ConfigError(f"swap.size: expected auto or a size such as 4G, got {config.swap.size!r}")
     _check_snapshots(config.snapshots)
+    _check_rules(config)
     for name in config.env:
         if not _ENV_NAME.match(name):
             raise ConfigError(f"env: invalid variable name {name!r}")

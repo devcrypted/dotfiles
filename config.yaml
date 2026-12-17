@@ -384,6 +384,20 @@ nvidia:
   flavor: open # open | proprietary
   container_toolkit: true # GPU access from Docker containers (when Docker is installed)
   cuda: true # CUDA toolkit from NVIDIA's repo (on WSL too)
+# Compatibility rules for built-in options (spec 0010). Apps and personas take the same keys:
+#   requires: {fact: [values]}  the machine must have one of the values for every fact
+#   needs: [options]            switched on with it (and said so)
+#   conflicts: [options]        can't be on together
+#   warns: {ram_gb: 8}          allowed, with a warning below the minimum
+# Facts and their values are listed in dotkit/rules.py (LABELS). What doesn't fit is skipped
+# with its reason in the run summary; the website disables it with the same reason.
+rules:
+  nvidia: {requires: {gpu: [nvidia, nvidia-legacy], virt: [none, vm]}} # WSL uses the Windows driver
+  cuda: {requires: {gpu: [nvidia, nvidia-legacy]}}
+  container_toolkit: {needs: [docker, nvidia]}
+  docker: {requires: {virt: [none, vm, wsl]}} # a container uses its host's engine
+  harden: {requires: {distro: [linuxmint], virt: [none, vm]}}
+  cinnamon: {requires: {distro: [linuxmint], role: [desktop]}}
 ssh:
   generate_key: true # ~/.ssh/id_ed25519 if missing
 sudo_nopasswd: false # true: sudo never asks for a password (set it per machine in config.local.yaml)

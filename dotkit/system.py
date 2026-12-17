@@ -12,9 +12,10 @@ import threading
 import urllib.parse
 import urllib.request
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
+from .hardware import Hardware, detect_hardware
 from .progress import Progress, size
 
 # Turns one line of a command's output into (fraction done or None, text to show), or
@@ -205,6 +206,16 @@ class Facts:
     wsl: bool
     nvidia_gpu: bool
     family: str = "debian"  # package-manager family: "debian" (apt) or "fedora" (dnf)
+    hardware: Hardware = field(default_factory=Hardware)  # spec 0010
+
+    def rule_facts(self) -> dict[str, str]:
+        """What compatibility rules compare against (spec 0010)."""
+        return {
+            **self.hardware.facts(),
+            "family": self.family,
+            "distro": self.distro_id,
+            "ram_gb": str(self.hardware.ram_gb),
+        }
 
     @property
     def pm_name(self) -> str:
@@ -266,6 +277,9 @@ def detect(os_release: Path = Path("/etc/os-release")) -> Facts:
         wsl="microsoft" in _read("/proc/sys/kernel/osrelease").lower(),
         nvidia_gpu=has_nvidia_gpu(),
         family="fedora" if family == "fedora" else "debian",
+        hardware=detect_hardware(
+            virt=lambda: output(["systemd-detect-virt"], any_exit=True), root_fs=root_fs
+        ),
     )
 
 

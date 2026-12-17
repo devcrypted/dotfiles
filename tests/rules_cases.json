@@ -1,0 +1,80 @@
+{
+  "about": "Shared compatibility-rule cases (spec 0010). tests/test_rules.py and web/public/rules.test.mjs both run every case, so the installer and the website always agree.",
+  "cases": [
+    {
+      "name": "x86-only app on an ARM machine",
+      "rule": {"requires": {"arch": ["amd64"]}},
+      "facts": {"arch": "arm64"},
+      "on": [],
+      "reasons": ["Needs a 64-bit Intel/AMD CPU (x86-64) (this machine: an ARM64 CPU)"]
+    },
+    {
+      "name": "x86-only app on an x86 machine",
+      "rule": {"requires": {"arch": ["amd64"]}},
+      "facts": {"arch": "amd64"},
+      "on": [],
+      "reasons": []
+    },
+    {
+      "name": "NVIDIA driver without an NVIDIA GPU",
+      "rule": {"requires": {"gpu": ["nvidia", "nvidia-legacy"]}},
+      "facts": {"gpu": "none"},
+      "on": [],
+      "reasons": ["Needs an NVIDIA GPU (GTX 16/RTX or newer) or an older NVIDIA GPU (GTX 10 or older) (this machine: no dedicated GPU)"]
+    },
+    {
+      "name": "NVIDIA driver on a GPU too old for current drivers",
+      "rule": {"requires": {"gpu": ["nvidia", "nvidia-legacy"]}},
+      "facts": {"gpu": "nvidia-unsupported"},
+      "on": [],
+      "reasons": ["Needs an NVIDIA GPU (GTX 16/RTX or newer) or an older NVIDIA GPU (GTX 10 or older) (this machine: an NVIDIA GPU too old for current drivers (GTX 600/700 and older))"]
+    },
+    {
+      "name": "two requirements, both unmet, in rule order",
+      "rule": {"requires": {"role": ["desktop"], "family": ["fedora"]}},
+      "facts": {"role": "server", "family": "debian"},
+      "on": [],
+      "reasons": [
+        "Needs a desktop (this machine: a server)",
+        "Needs Fedora (this machine: Debian, Ubuntu or Mint)"
+      ]
+    },
+    {
+      "name": "a fact the machine doesn't report counts as unmet",
+      "rule": {"requires": {"distro": ["linuxmint"]}},
+      "facts": {},
+      "on": [],
+      "reasons": ["Needs Linux Mint (this machine: unknown)"]
+    },
+    {
+      "name": "conflict with something switched on",
+      "rule": {"conflicts": ["podman-docker"]},
+      "facts": {},
+      "on": ["podman-docker"],
+      "reasons": ["Can't be used together with podman-docker"]
+    },
+    {
+      "name": "conflict with something switched off is fine",
+      "rule": {"conflicts": ["podman-docker"]},
+      "facts": {},
+      "on": ["docker"],
+      "reasons": []
+    },
+    {
+      "name": "warns: too little RAM is allowed, with a warning",
+      "rule": {"warns": {"ram_gb": 8}},
+      "facts": {"ram_gb": "4"},
+      "on": [],
+      "reasons": [],
+      "warnings": ["Works best with 8 GB of RAM or more (this machine: 4 GB)"]
+    },
+    {
+      "name": "needs lists what to switch on with it",
+      "rule": {"needs": ["docker", "nvidia"]},
+      "facts": {},
+      "on": ["docker"],
+      "reasons": [],
+      "switch_on": ["nvidia"]
+    }
+  ]
+}

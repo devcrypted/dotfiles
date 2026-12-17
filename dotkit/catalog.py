@@ -10,7 +10,7 @@ import json
 from pathlib import Path
 from typing import get_args
 
-from . import presets
+from . import presets, rules
 from .config import App, ConfigError, HardenLevel, load, names_for
 
 FAMILIES = ("debian", "fedora")
@@ -32,7 +32,7 @@ def build(repo: Path) -> dict[str, object]:
                 for name, p in config.personas.items()
             },
             "apps": {
-                name: {"about": a.about, "when": list(a.when), "families": _families(a)}
+                name: {"about": a.about, "when": list(a.when), "families": _families(a), **_rule(a)}
                 for name, a in config.apps.items()
             },
             "base": {
@@ -40,6 +40,7 @@ def build(repo: Path) -> dict[str, object]:
                 "tools": list(config.tools),
             },
         },
+        "rules": {**rules.labels(), "options": {name: _rule(r) for name, r in config.rules.items()}},
         "windows": {"personas": {name: {"about": p["about"]} for name, p in windows.items()}},
         "presets": {
             name: {
@@ -51,6 +52,17 @@ def build(repo: Path) -> dict[str, object]:
             for name, p in presets.available([repo / "presets"]).items()
         },
     }
+
+
+def _rule(item: object) -> dict[str, object]:
+    """An option's compatibility rules (spec 0010), only the keys it sets."""
+    found = {
+        "requires": {k: list(v) for k, v in item.requires.items()},
+        "needs": list(item.needs),
+        "conflicts": list(item.conflicts),
+        "warns": dict(item.warns),
+    }
+    return {k: v for k, v in found.items() if v}
 
 
 def windows_presets(repo: Path) -> dict[str, object]:

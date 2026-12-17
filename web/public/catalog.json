@@ -351,6 +351,115 @@
       ]
     }
   },
+  "rules": {
+    "labels": {
+      "arch": {
+        "amd64": "a 64-bit Intel/AMD CPU (x86-64)",
+        "arm64": "an ARM64 CPU"
+      },
+      "virt": {
+        "none": "a physical machine",
+        "vm": "a virtual machine",
+        "container": "a container",
+        "wsl": "WSL"
+      },
+      "gpu": {
+        "none": "no dedicated GPU",
+        "nvidia": "an NVIDIA GPU (GTX 16/RTX or newer)",
+        "nvidia-legacy": "an older NVIDIA GPU (GTX 10 or older)",
+        "nvidia-unsupported": "an NVIDIA GPU too old for current drivers (GTX 600/700 and older)",
+        "amd": "an AMD GPU",
+        "intel": "an Intel GPU"
+      },
+      "hybrid": {
+        "1": "two GPUs (hybrid laptop)",
+        "0": "one GPU"
+      },
+      "laptop": {
+        "1": "a laptop",
+        "0": "a desktop or server machine"
+      },
+      "secure_boot": {
+        "1": "Secure Boot on",
+        "0": "Secure Boot off"
+      },
+      "family": {
+        "debian": "Debian, Ubuntu or Mint",
+        "fedora": "Fedora"
+      },
+      "distro": {
+        "linuxmint": "Linux Mint",
+        "ubuntu": "Ubuntu",
+        "debian": "Debian",
+        "fedora": "Fedora"
+      },
+      "role": {
+        "desktop": "a desktop",
+        "server": "a server"
+      }
+    },
+    "warns": {
+      "ram_gb": "{n} GB of RAM"
+    },
+    "options": {
+      "nvidia": {
+        "requires": {
+          "gpu": [
+            "nvidia",
+            "nvidia-legacy"
+          ],
+          "virt": [
+            "none",
+            "vm"
+          ]
+        }
+      },
+      "cuda": {
+        "requires": {
+          "gpu": [
+            "nvidia",
+            "nvidia-legacy"
+          ]
+        }
+      },
+      "container_toolkit": {
+        "needs": [
+          "docker",
+          "nvidia"
+        ]
+      },
+      "docker": {
+        "requires": {
+          "virt": [
+            "none",
+            "vm",
+            "wsl"
+          ]
+        }
+      },
+      "harden": {
+        "requires": {
+          "distro": [
+            "linuxmint"
+          ],
+          "virt": [
+            "none",
+            "vm"
+          ]
+        }
+      },
+      "cinnamon": {
+        "requires": {
+          "distro": [
+            "linuxmint"
+          ],
+          "role": [
+            "desktop"
+          ]
+        }
+      }
+    }
+  },
   "windows": {
     "personas": {
       "node": {

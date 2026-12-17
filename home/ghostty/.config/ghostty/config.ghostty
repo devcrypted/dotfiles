@@ -13,7 +13,7 @@ font-thicken = true
 adjust-cell-height = 10%
 # Keeps text readable on themes with low-contrast colors
 minimum-contrast = 1.1
-background-opacity = 0.96
+background-opacity = 0.90
 unfocused-split-opacity = 0.85
 window-padding-x = 10
 window-padding-y = 8

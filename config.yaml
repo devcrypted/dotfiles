@@ -246,7 +246,7 @@ apps:
     apt: [podman]
     dnf: [podman]
     flatpak: io.podman_desktop.PodmanDesktop
-  openrgb: {about: RGB lighting control, when: [desktop], apt: [openrgb], dnf: [openrgb]}
+  openrgb: {about: RGB lighting control, when: [desktop], only: [fedora], dnf: [openrgb]} # not in Ubuntu 24.04; the Debian 12 .deb needs libraries Ubuntu lacks
   claude-desktop: # Anthropic publishes an apt repo only
     about: Anthropic's Claude desktop app
     when: [desktop]

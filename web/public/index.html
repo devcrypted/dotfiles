@@ -58,6 +58,10 @@
         </fieldset>
         <fieldset class="step">
           <legend><span class="n">4</span> Apps <small id="app-count"></small></legend>
+          <div class="field field-first">
+            <span class="label">Distro <small>filters this list; the installer detects it</small></span>
+            <div class="seg" id="family"></div>
+          </div>
           <p class="hint">Everything that fits your choices is on. Untick what you don't want.</p>
           <ul class="apps" id="apps"></ul>
         </fieldset>
@@ -72,18 +76,23 @@
       </div>
     </section>
 
-    <aside class="out" aria-label="Your command">
-      <div class="term">
-        <div class="term-bar"><span id="shell-name">bash</span><span class="pill" id="badge" hidden>customized</span></div>
-        <pre class="cmd" id="cmd" tabindex="0" aria-label="Install command"></pre>
-        <noscript><pre class="cmd">curl -fsSL https://dot.kamal.sh | bash</pre><p class="fine">Turn on JavaScript to choose a preset, or run the command above and answer the questions.</p></noscript>
-        <div class="term-foot">
-          <label class="toggle"><input type="checkbox" id="plan"><span>Preview only<span class="wide">, change nothing</span></span></label>
-          <button class="copy" id="copy" type="button">Copy command</button>
+    <aside class="side" aria-label="Your command">
+      <div class="out">
+        <div class="term">
+          <div class="term-bar"><span id="shell-name">bash</span><span class="pill" id="badge" hidden>customized</span></div>
+          <pre class="cmd" id="cmd" tabindex="0" aria-label="Install command"></pre>
+          <noscript><pre class="cmd">curl -fsSL https://dot.kamal.sh | bash</pre><p class="fine">Turn on JavaScript to choose a preset, or run the command above and answer the questions.</p></noscript>
+          <div class="term-foot">
+            <label class="toggle"><input type="checkbox" id="plan"><span>Preview only<span class="wide">, change nothing</span></span></label>
+            <button class="copy" id="copy" type="button">Copy command</button>
+          </div>
         </div>
+        <p class="summary" id="summary" aria-live="polite"></p>
       </div>
-      <p class="summary" id="summary" aria-live="polite"></p>
-      <p class="fine">Run it as your normal user, not with sudo. Your choices stay in profile.yaml on the machine, so rerunning keeps them.</p>
+      <section class="howto" aria-labelledby="howto-h">
+        <h2 id="howto-h">How to run it</h2>
+        <ol id="howto"></ol>
+      </section>
     </aside>
   </main>
 </body>

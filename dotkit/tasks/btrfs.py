@@ -2,8 +2,8 @@
 
 Snapshots of a subvolume (Timeshift's `@`, Snapper's `root`) never include other
 subvolumes, so every `snapshots.exclude` folder becomes a top-level subvolume of its own,
-mounted through /etc/fstab. Existing data is copied in with reflinks (instant, no extra
-space). btrfs also keeps space allocated in half-empty chunks until a balance returns it;
+mounted through /etc/fstab. Existing data is copied in with reflinks where btrfs allows
+(instant, no extra space). btrfs also keeps space allocated in half-empty chunks until a balance returns it;
 `btrfs.balance` installs a monthly balance timer and runs it once when much is stuck.
 """
 
@@ -127,6 +127,7 @@ def _move(ctx: Context, path: str, entry: Exclude) -> None:
         line = fstab_line(FSTAB.read_text(), path, uuid, options)
         if line:
             run(["tee", "-a", str(FSTAB)], root=True, input=line)
+            run(["systemctl", "daemon-reload"], root=True)  # systemd's mount units follow fstab
         if exists and created:
             run(["rm", "-rf", old], root=True)
         elif exists:
@@ -148,7 +149,9 @@ def _create(uuid: str, name: str, source: str | None) -> bool:
         run(["btrfs", "subvolume", "create", str(target)], root=True)
         if source:
             try:
-                run(["cp", "-a", "--reflink=always", f"{source}/.", str(target)], root=True)
+                # Clones where btrfs can; files marked no-copy-on-write (journald's) can't be
+                # cloned, so those are copied.
+                run(["cp", "-a", "--reflink=auto", f"{source}/.", str(target)], root=True)
             except Exception:
                 run(["btrfs", "subvolume", "delete", str(target)], root=True, check=False)
                 raise

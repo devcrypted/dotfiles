@@ -34,7 +34,7 @@ snapshots:
     /var/lib/libvirt/images: {stop: [libvirtd.service]}
     /var/lib/flatpak: {}
     /var/cache: {stop: [packagekit.service]}
-    /var/log: {restart: [systemd-journald.service, rsyslog.service]}
+    /var/log: {restart: [systemd-journald.service, systemd-journal-flush.service, rsyslog.service]}
     /var/tmp: {}
 btrfs:
   balance: true                  # monthly timer + one balance when much space is stuck
@@ -43,8 +43,8 @@ btrfs:
 - New task **`btrfs`** (always; runs right after `swap`, before anything is installed).
   Only when `/` is btrfs, not in a container and not on WSL. For each `exclude` path that is
   not yet its own mount: create a top-level subvolume `@<path-with-dashes>` (e.g.
-  `@var-lib-docker`), copy existing data in with `cp -a --reflink=always` (instant, no extra
-  space), add an fstab line (root's fstab options with `subvol=` swapped), mount it, delete
+  `@var-lib-docker`), copy existing data in with `cp -a --reflink=auto` (instant and free
+  where btrfs can clone; no-copy-on-write files such as journald's are copied), add an fstab line (root's fstab options with `subvol=` swapped), mount it, delete
   the old copy. Listed services are stopped first and started again after (only those that
   were running). If anything fails, that path is restored as it was. A path holding a
   nested subvolume or a mount is skipped with a note. Paths that don't exist yet get an

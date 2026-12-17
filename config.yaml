@@ -369,7 +369,7 @@ snapshots:
     /var/lib/libvirt/images: {stop: [libvirtd.service]} # VM disks
     /var/lib/flatpak: {} # Flatpak apps and runtimes update on their own
     /var/cache: {stop: [packagekit.service]} # downloaded packages
-    /var/log: {restart: [systemd-journald.service, rsyslog.service]} # logs also survive a rollback
+    /var/log: {restart: [systemd-journald.service, systemd-journal-flush.service, rsyslog.service]} # logs survive a rollback
     /var/tmp: {}
 # btrfs keeps space allocated in half-empty chunks until a balance gives it back, so a
 # disk can fill up while half of it is unused. true: a monthly balance timer

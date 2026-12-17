@@ -31,6 +31,12 @@ repos:
           bash -c 'gitleaks git --config .gitleaks.toml --redact --no-banner
           --log-opts="${PRE_COMMIT_FROM_REF:+$PRE_COMMIT_FROM_REF..}${PRE_COMMIT_TO_REF:-HEAD}"'
       - id: gitleaks
+        alias: gitleaks-user
+        name: secrets and PII in user/ (dots check)
+        stages: [manual] # `dots check` and `dots save`: the user's layer, staged or not
+        pass_filenames: false
+        entry: gitleaks dir --config .gitleaks.toml --redact --no-banner user
+      - id: gitleaks
         alias: gitleaks-history
         name: secrets and PII in the whole history
         stages: [manual] # CI: pre-commit run --hook-stage manual gitleaks-history

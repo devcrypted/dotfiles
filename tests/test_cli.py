@@ -165,3 +165,34 @@ def test_old_machine_files_next_to_the_repo_move_once(monkeypatch, tmp_path):
     assert (machine / "config.local.yaml").resolve() == (repo / "cloud.yaml").resolve()
     assert not (repo / "profile.yaml").exists() and not (repo / "config.local.yaml").is_symlink()
     assert cli._migrate_machine_files(repo / "config.yaml") == []  # nothing left to move
+
+
+def _git_repo(path):
+    import subprocess
+
+    path.mkdir()
+    subprocess.run(["git", "init", "-q", "-b", "main"], cwd=path, check=True)
+    (path / "config.yaml").write_text(Path("config.yaml").read_text())
+    return path
+
+
+def test_doctor_json(monkeypatch, tmp_path, capsys):
+    import json
+
+    monkeypatch.setattr(cli, "REPO", _git_repo(tmp_path / "r"))
+    assert cli.main(["doctor", "--json"]) == 1  # problems found
+    checks = {c["name"]: c for c in json.loads(capsys.readouterr().out)["checks"]}
+    assert checks["user layer"] == {"name": "user layer", "ok": False, "fix": "run `dots init`"}
+
+
+def test_init_private_needs_a_yes_without_a_terminal(monkeypatch, tmp_path, capsys):
+    monkeypatch.setattr(cli, "REPO", _git_repo(tmp_path / "r"))
+    monkeypatch.setattr(cli.onboard, "terminal", lambda: None)
+    assert cli.main(["init", "--private"]) == 2
+    assert "-y" in capsys.readouterr().err
+
+
+def test_repo_errors_exit_1_with_the_reason(monkeypatch, tmp_path, capsys):
+    monkeypatch.setattr(cli, "REPO", _git_repo(tmp_path / "r"))
+    assert cli.main(["save", "--push", "-m", "x"]) == 1
+    assert "dots init --private" in capsys.readouterr().err

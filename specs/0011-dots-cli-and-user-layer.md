@@ -12,6 +12,8 @@ so our updates and their changes never collide.
 
 ## Decisions
 
+- The user's dotfiles folder is `user/modules/` (not `user/home/`): a `/home/<name>` path is what
+  the PII scanner guards against, and it can't exempt one folder without hiding real paths. (Build.)
 - The command is `dots` (Graphviz owns `dot`). (Asked; chosen.)
 - The repo lives in `~/.dotfiles`. The user's own GitHub copy is **private**, with ours as the
   `upstream` remote; a public fork can't be made private. (Asked; chosen.)

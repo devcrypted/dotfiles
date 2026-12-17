@@ -32,6 +32,10 @@ pass "plan is read-only"
 install
 expect '^Apply complete! .* \([1-9][0-9]* tasks?\)\.$'
 pass "first run applied changes"
+if ! [[ -x ~/.local/bin/dots ]] || ! ~/.local/bin/dots hardware >/dev/null; then fail "the dots command doesn't run"; fi
+# doctor exits 1 while something needs fixing (here: no user layer yet); its report must still come out
+grep -q '"user layer"' <<<"$(~/.local/bin/dots doctor --json || true)" || fail "dots doctor"
+pass "dots is installed with uv and runs"
 
 install
 expect '^No changes\. This machine matches the configuration\.$'

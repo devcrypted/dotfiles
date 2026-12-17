@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import sys
 from dataclasses import fields, replace
@@ -12,7 +13,7 @@ from pathlib import Path
 
 import yaml
 
-from . import catalog, onboard, presets, reinstall, rules, system
+from . import catalog, onboard, presets, reinstall, repo, rules, system
 from .adopt import AdoptError, adopt
 from .config import Config, ConfigError, Profile, apply_rules, gaps, load, resolve
 from .hardware import link_query
@@ -24,6 +25,11 @@ from .system import CommandError, Facts, UnsupportedSystem, detect, sudo
 from .tasks import TASKS, Change, Context, Task
 
 REPO = Path(__file__).resolve().parent.parent
+COMMANDS = (
+    *("apply", "plan", "status", "upgrade", "reinstall", "setup", "cloud", "adopt", "catalog", "hardware"),
+    *("init", "update", "check", "save", "doctor"),
+)
+REPO_COMMANDS = ("init", "update", "check", "save", "doctor")
 # Commands that ask the profile questions when this machine hasn't answered them yet.
 _ONBOARDING = ("apply", "plan", "upgrade")
 
@@ -38,6 +44,8 @@ def main(argv: list[str] | None = None) -> int:
         return _adopt(args)
     if args.command == "hardware":
         return _hardware(args)
+    if args.command in REPO_COMMANDS:
+        return _repo_command(args)
     if args.command == "catalog":
         try:
             print(catalog.dump(REPO, args.names[0] if args.names else "web"), end="")
@@ -89,18 +97,7 @@ def _parse(argv: list[str] | None) -> argparse.Namespace:
         "command",
         nargs="?",
         default="apply",
-        choices=(
-            "apply",
-            "plan",
-            "status",
-            "upgrade",
-            "reinstall",
-            "setup",
-            "cloud",
-            "adopt",
-            "catalog",
-            "hardware",
-        ),
+        choices=COMMANDS,
         help="apply changes (default), show planned changes, summarise each task, "
         "apply and also upgrade everything installed (apt or dnf, mise tools, flatpaks, .debs and .rpms), "
         "reinstall the named apps, tools or packages, "
@@ -115,7 +112,15 @@ def _parse(argv: list[str] | None) -> argparse.Namespace:
     )
     p.add_argument("--module", help="adopt: module name under home/ (default: guessed from the path)")
     p.add_argument("--config", type=Path, help="config file (default: config.yaml)")
-    p.add_argument("--json", action="store_true", help="plan/apply: print one JSON document, nothing else")
+    p.add_argument("--json", action="store_true", help="print one JSON document and nothing else")
+    p.add_argument("--private", action="store_true", help="init: create your own private GitHub copy (gh)")
+    p.add_argument(
+        "--name", default="dotfiles", help="init --private: the repository name (default: dotfiles)"
+    )
+    p.add_argument("-m", "--message", default="Update my dotfiles", help="save: the commit message")
+    p.add_argument(
+        "--push", action="store_true", help="save: push to your own repo (origin) after committing"
+    )
     p.add_argument("--only", type=_csv, default=[], metavar="TASK,..", help="run only these tasks")
     p.add_argument("--skip", type=_csv, default=[], metavar="TASK,..", help="skip these tasks")
     once = p.add_mutually_exclusive_group()
@@ -318,6 +323,69 @@ def _context(args: argparse.Namespace) -> Context:
 
 
 LINK_OS = {"linuxmint": "mint", "ubuntu": "ubuntu", "debian": "debian", "fedora": "fedora"}
+
+
+def _repo_command(args: argparse.Namespace) -> int:
+    """init, update, check, save, doctor (spec 0011): the user's repo, not the machine."""
+    if args.command == "init" and args.private and not args.yes:
+        tty = onboard.terminal()
+        if tty is None:
+            _error("init --private creates a private GitHub repo and pushes to it; rerun with -y to confirm")
+            return 2
+        if not onboard.confirm(tty, f"Create a private GitHub repo `{args.name}` and push your dotfiles?"):
+            return 2
+    try:
+        upstream = load(_config_path(args)).upstream  # only the URL: no module checks needed
+        if args.command == "init":
+            result = repo.init(REPO, upstream=upstream, private=args.private, name=args.name)
+        elif args.command == "update":
+            result = repo.update(REPO)
+        elif args.command == "check":
+            result = repo.check(REPO)
+        elif args.command == "save":
+            result = repo.save(REPO, message=args.message, push=args.push)
+        else:
+            result = repo.doctor(REPO)
+    except (repo.RepoError, ConfigError) as exc:
+        _error(str(exc))
+        return 1
+    ok = result.get("ok", True) and all(c["ok"] for c in result.get("checks", []))
+    if args.json:
+        print(json.dumps(result, indent=2))
+    else:
+        _print_repo_result(args.command, result)
+    if args.command == "update" and result["merged"] and not args.json:
+        print("\nWhat the update changes on this machine:")
+        return main(["plan"])
+    return 0 if ok else 1
+
+
+def _print_repo_result(command: str, result: dict) -> None:
+    if command == "init":
+        for path in result["created"]:
+            print(f"  + {path}")
+        print(f"upstream: {result['upstream']}")
+        if result["private_copy"]:
+            print(f"your copy: {result['origin']}")
+        else:
+            print("Your changes aren't backed up yet: `dots init --private` makes your own private copy.")
+    elif command == "update":
+        merged = result["merged"]
+        print(f"Merged {merged} new commit(s) from {result['from']}." if merged else "Up to date.")
+    elif command == "check":
+        print("No secrets or personal data in user/." if result["ok"] else result["findings"])
+    elif command == "save":
+        print(
+            f"Saved {len(result['committed'])} file(s)."
+            if result["committed"]
+            else "Nothing to save in user/."
+        )
+        if result["outside_user"]:
+            print("Not saved (outside user/): " + ", ".join(result["outside_user"]) + ". Use `dots edit`.")
+    else:
+        for c in result["checks"]:
+            mark = "ok" if c["ok"] else "!!"
+            print(f"  {mark} {c['name']}" + (f": {c['fix']}" if c["fix"] else ""))
 
 
 def _hardware(args: argparse.Namespace) -> int:

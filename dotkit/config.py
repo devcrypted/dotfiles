@@ -320,6 +320,8 @@ class Config:
     apps: dict[str, App] = field(default_factory=dict)
     personas: dict[str, Persona] = field(default_factory=dict)
     rules: dict[str, Rule] = field(default_factory=dict)  # built-in options (rules.BUILTIN_OPTIONS)
+    upstream: str = ""  # the shared repo a user's ~/.dotfiles merges updates from (`dots update`)
+    dots_command: bool = False  # install `dots` from this repo with uv (spec 0011)
     site: str = ""  # the configurator website, for links such as `./install.sh hardware`
     profile: Profile | None = None
     preset: str = ""  # name of the preset layered in (set by load(), never in a file)

@@ -23,7 +23,8 @@ personas:
   demo: {about: selected, packages: [sl], apps: [figlet], aliases: {demo: echo demo}}
   other: {about: not selected, packages: [{apt: bb, dnf: cmatrix}], apps: [toilet]}
 profile: {role: server, gpu: false, docker: false, heavy: false, personas: [demo]}
-tools: {starship: latest, zoxide: latest, eza: latest}
+tools: {starship: latest, zoxide: latest, eza: latest, uv: latest}
+dots_command: true # spec 0011: the dots command, installed with uv
 aliases: {g: git, kgp: kubectl get pods -o wide}
 env: {EDITOR: nvim}
 path: [~/.local/bin]

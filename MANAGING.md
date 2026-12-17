@@ -33,7 +33,9 @@ After any change: `./install.sh plan` to preview, `./install.sh` to apply, then 
 
 1. **Try it.** Install by hand, or add it to `tools:` / `packages:` and run
    `./install.sh`.
+
 2. **Configure it** the normal way, wherever the tool keeps its config.
+
 3. **Keep it.**
 
    ```bash
@@ -44,8 +46,10 @@ After any change: `./install.sh plan` to preview, `./install.sh` to apply, then 
 
    `adopt` warns when a file looks like it contains credentials. Keep those out
    of git (see [Secrets](#secrets-and-personal-data)).
+
 4. **Change it later** by editing `~/.config/<tool>/...` as usual. You're editing the
    repo copy through the symlink, so commit when happy.
+
 5. **Retire it.** Remove it from `tools:` / `modules:` and run `./install.sh`.
    Its links are removed and its mise install is deleted. Delete `home/<tool>/` and
    commit if you don't want it back.

@@ -26,6 +26,9 @@ Nothing is stored or sent; names come only from `public/catalog.json`.
 - Step 1 is the preset picker (`presets/` in the repo); the command is `--preset NAME` plus only the
   flags that differ, so a preset keeps improving after someone copied the command. Look: terminal-native,
   dark with a light theme for `prefers-color-scheme: light`; keyboard-only works, reduced motion is respected.
+- Step 4 has a distro picker (Debian family or Fedora) that filters the app list by each app's
+  `families`; it never changes the command, because the installer detects the distro itself. Next to
+  the command, three OS-specific steps say how to run it (on Windows: PowerShell as Administrator).
 - `catalog.json` is generated: `./install.sh catalog > web/public/catalog.json`
   (a test fails when it is stale). Add an app or persona in `config.yaml` (with `about:`),
   regenerate, redeploy.

@@ -48,8 +48,10 @@ export function dockerOn(catalog, c) {
   return c.docker || personas.some((p) => catalog.linux.personas[p].docker);
 }
 
-/** The apps this machine would get before any are switched off: the installer's `when` rule. */
-export function visibleApps(catalog, c) {
+/** The apps this machine would get before any are switched off: the installer's `when` rule.
+ * `family` ("debian" | "fedora") keeps only apps that family can install; the page uses it to
+ * show one distro's list. Commands never pass it: the installer detects the distro itself. */
+export function visibleApps(catalog, c, family = "") {
   const personas = known(c.personas, catalog.linux.personas);
   const listed = new Set(personas.flatMap((p) => catalog.linux.personas[p].apps));
   const holds = {
@@ -61,6 +63,7 @@ export function visibleApps(catalog, c) {
   };
   return Object.entries(catalog.linux.apps)
     .filter(([name, app]) => app.when.every((w) => (w === "persona" ? listed.has(name) : holds[w])))
+    .filter(([, app]) => !family || !app.families || app.families.includes(family))
     .map(([name, app]) => ({ name, ...app }));
 }
 

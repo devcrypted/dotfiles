@@ -8,12 +8,27 @@ const el = (tag, props = {}, ...kids) => {
 };
 
 const EMPTY = "";
-const state = { os: "linux", plan: false, linux: defaults(), windows: { preset: EMPTY, personas: [] } };
+const state = { os: "linux", plan: false, family: "debian", linux: defaults(), windows: { preset: EMPTY, personas: [] } };
 let catalog;
 let command = "";
 
 const ROLES = [["desktop", "Desktop"], ["server", "Server"]];
 const HARDEN = [["none", "Off"], ["standard", "Standard"], ["aggressive", "Aggressive"]];
+const FAMILIES = [["debian", "Debian · Ubuntu · Mint"], ["fedora", "Fedora"]];
+
+/** What to do with the command, per OS: [lead, rest] for each step. */
+const HOWTO = {
+  linux: [
+    ["Preview.", "Tick Preview only: it lists every change and makes none."],
+    ["Run it", "in a terminal as your normal user, not with sudo. It asks for your password when needed, then your git name and email."],
+    ["Rerun anytime.", "Your choices stay in profile.yaml, and a second run changes only what differs."],
+  ],
+  windows: [
+    ["Preview.", "Tick Preview only to list the packages without installing anything."],
+    ["Open PowerShell as Administrator,", "paste the command and press Enter."],
+    ["Answer the questions,", "restart when it asks, and rerun anytime to add or update."],
+  ],
+};
 const sameSet = (a, b) => a.length === b.length && a.every((x) => b.includes(x));
 
 /** Native radios: arrow keys, one tab stop and screen-reader semantics come for free. */
@@ -92,7 +107,8 @@ function renderLinux() {
     pick({ personas: on ? [...c.personas, name] : c.personas.filter((n) => n !== name) });
   }, true, "persona");
 
-  const apps = visibleApps(catalog, c);
+  radios($("family"), "family", FAMILIES, state.family, (v) => { state.family = v; render(); });
+  const apps = visibleApps(catalog, c, state.family);
   $("app-count").textContent = `${apps.filter((a) => !c.skip.includes(a.name)).length} of ${apps.length}`;
   $("apps").replaceChildren(
     ...apps.map((a) => {
@@ -146,7 +162,7 @@ function render() {
     const c = state.linux;
     command = buildLinux(catalog, c, { plan: state.plan });
     changed = customized(catalog, c);
-    const apps = visibleApps(catalog, c).filter((a) => !c.skip.includes(a.name)).length;
+    const apps = visibleApps(catalog, c, state.family).filter((a) => !c.skip.includes(a.name)).length;
     $("summary").textContent = `${c.preset || "custom"} · ${c.role} · ${c.personas.length || "no"} toolset${c.personas.length === 1 ? "" : "s"} · ${apps} apps`;
   } else {
     renderWindows();
@@ -155,6 +171,7 @@ function render() {
     changed = Boolean(w.preset) && !sameSet(w.personas, catalog.presets[w.preset].windows);
     $("summary").textContent = `${w.preset || "custom"} · ${w.personas.length || "no"} toolset${w.personas.length === 1 ? "" : "s"} on top of the base apps`;
   }
+  $("howto").replaceChildren(...HOWTO[state.os].map(([lead, rest]) => el("li", {}, el("b", { textContent: lead }), ` ${rest}`)));
   $("badge").hidden = !changed;
   $("preset-state").textContent = changed ? "customized" : "";
   paint($("cmd"), command);

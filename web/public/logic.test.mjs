@@ -145,3 +145,18 @@ test("the page has a no-JS fallback, both themes and reduced motion", () => {
 test("no click-only elements: every control is a native input or button", () => {
   assert.ok(!/el\("(div|span|li)"[^)]*onclick/.test(read("./app.js")));
 });
+
+test("the distro picker filters apps by family; no family lists them all", () => {
+  const fedora = visibleApps(catalog, defaults(), "fedora").map((a) => a.name);
+  const debian = visibleApps(catalog, defaults(), "debian").map((a) => a.name);
+  assert.ok(fedora.includes("snapper") && !fedora.includes("timeshift"));
+  assert.ok(debian.includes("timeshift") && !debian.includes("snapper"));
+  const all = names(defaults());
+  assert.ok(all.includes("timeshift") && all.includes("snapper"));
+});
+
+test("the command ignores the distro picker: a skipped Debian-only app stays skipped", () => {
+  const c = { ...defaults(), skip: ["timeshift"] };
+  assert.ok(buildLinux(catalog, c).includes("--skip-apps timeshift"));
+  assert.equal(buildLinux.length, 2); // (catalog, c, options): no family argument
+});

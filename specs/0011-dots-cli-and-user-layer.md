@@ -29,12 +29,12 @@ there. The user changes only `user/`, so merging our updates can't conflict.
 | --- | --- | --- |
 | `dotkit/`, `config.yaml`, `presets/`, `home/`, `seed/`, `skills/`, … | upstream | engine, catalogue, generic configs |
 | `user/config.yaml` | user | shared across their machines: apps, packages, aliases, settings |
-| `user/home/<module>/` | user | their own dotfiles, and file-by-file overrides of `home/<module>/` |
+| `user/modules/<module>/` | user | their own dotfiles, and file-by-file overrides of `home/<module>/` |
 | `user/presets/` | user | their presets |
 | `~/.config/dotfiles/` | machine | `profile.yaml`, `config.local.yaml`, state; never in git |
 
 Merge order: `config.yaml` < preset < `user/config.yaml` < `profile.yaml` < `config.local.yaml`.
-A link points at `user/home/…` when that file exists, else at `home/…`.
+A link points at `user/modules/…` when that file exists, else at `home/…`.
 
 **Commands.** Each one is scriptable: `--json` output, `-y` for no prompts, a dry run first for
 anything that changes the system, exit 0 on success, 1 on error, 2 when confirmation is needed.
@@ -43,7 +43,7 @@ anything that changes the system, exit 0 on success, 1 on error, 2 when confirma
 | --- | --- |
 | Machine | `plan`, `apply`, `upgrade`, `status`, `hardware`, `doctor` (broken links, repo health, upstream behind) |
 | Software | `search <term>` (catalogue, then apt/dnf/Flathub/mise), `add <name>`, `remove <name>`; both write `user/config.yaml` |
-| Files | `which <path or name>` (what manages it), `edit <path>` (copies an upstream file into `user/` first, prints or opens it), `adopt <path>` (into `user/home`, linked back), `release <path>` (back out: real file again), `scan` (unmanaged dotfiles worth adopting) |
+| Files | `which <path or name>` (what manages it), `edit <path>` (copies an upstream file into `user/` first, prints or opens it), `adopt <path>` (into `user/modules`, linked back), `release <path>` (back out: real file again), `scan` (unmanaged dotfiles worth adopting) |
 | Repo | `init` (create `~/.dotfiles`, move an old `~/dotfiles` and relink), `init --private` (private GitHub copy via `gh`, `upstream` remote), `update` (merge upstream, then `plan`), `check` (secrets and PII in `user/`), `save [-m] [--push]` (check, commit, push only with `--push`) |
 | AI | `skill install|remove|status` (spec 0012) |
 
@@ -67,7 +67,7 @@ anything that changes the system, exit 0 on success, 1 on error, 2 when confirma
 
 - [ ] Every command above with `--json`, `-y` and the exit codes; `plan`-style dry run before system changes.
 - [ ] Plan and apply output: every change carries an action; symbols, colours, indentation and the summary line match the rules above; `NO_COLOR` and non-terminals get no colour (snapshot tests).
-- [ ] A user override in `user/home` wins over `home/`; removing it falls back; tests cover links both ways.
+- [ ] A user override in `user/modules` wins over `home/`; removing it falls back; tests cover links both ways.
 - [ ] `adopt` → `release` round-trips a file byte-for-byte; both refuse secrets/PII with the reason.
 - [ ] `update` on a private copy with `user/` changes merges upstream cleanly (test with two local repos); an edit outside `user/` is detected, not lost.
 - [ ] Moving `~/dotfiles` to `~/.dotfiles` relinks everything; a second run changes nothing.

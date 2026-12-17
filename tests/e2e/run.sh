@@ -25,7 +25,8 @@ mkdir -p ~/.config/git && echo "old git config" >~/.config/git/config
 ln -s /nonexistent ~/.zshrc
 
 ./install.sh --config "$cfg" plan >/dev/null # bootstraps python; plan is read-only
-[[ ! -e ~/.config/dotfiles && -L ~/.zshrc ]] || fail "plan modified the system"
+# plan may save the onboarding answers (~/.config/dotfiles/profile.yaml), never change the system
+[[ ! -e ~/.config/dotfiles/aliases.sh && ! -e ~/.local/state/dotfiles && -L ~/.zshrc ]] || fail "plan modified the system"
 pass "plan is read-only"
 
 install

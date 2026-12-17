@@ -17,6 +17,7 @@ from .adopt import AdoptError, adopt
 from .config import Config, ConfigError, Profile, apply_rules, gaps, load, resolve
 from .hardware import link_query
 from .output import Output
+from .paths import machine_dir
 from .pm import package_manager
 from .state import State, fingerprint
 from .system import CommandError, Facts, UnsupportedSystem, detect, sudo
@@ -206,8 +207,33 @@ def _config_path(args: argparse.Namespace) -> Path:
     return (args.config or REPO / "config.yaml").resolve()
 
 
+MACHINE_FILES = ("profile.yaml", "config.local.yaml")
+
+
+_machine_dir = machine_dir
+
+
 def _overlay_path(config_path: Path) -> Path:
-    return config_path.with_name(f"{config_path.stem}.local.yaml")
+    return _machine_dir() / "config.local.yaml"
+
+
+def _migrate_machine_files(config_path: Path) -> list[str]:
+    """Move profile.yaml and config.local.yaml from beside the config (where they lived before
+    spec 0011) into the machine dir, once. A symlink stays a symlink to the same file."""
+    moved = []
+    machine = _machine_dir()
+    for name in MACHINE_FILES:
+        old, new = config_path.with_name(name), machine / name
+        if not (old.exists() or old.is_symlink()) or new.exists() or new.is_symlink():
+            continue
+        machine.mkdir(parents=True, exist_ok=True)
+        if old.is_symlink():
+            new.symlink_to(old.resolve())
+            old.unlink()
+        else:
+            old.replace(new)
+        moved.append(name)
+    return moved
 
 
 def _use_cloud_overlay(config_path: Path) -> None:
@@ -218,12 +244,14 @@ def _use_cloud_overlay(config_path: Path) -> None:
         return
     if overlay.exists() or overlay.is_symlink():
         raise ConfigError(f"{overlay} already exists; move its settings into cloud.yaml or delete it")
-    overlay.symlink_to(os.path.relpath(cloud, overlay.parent))
+    overlay.parent.mkdir(parents=True, exist_ok=True)
+    overlay.symlink_to(cloud.resolve())
 
 
 def _preset_folders() -> list[Path]:
-    """Shipped presets first; the user's own folder replaces a shipped one of the same name."""
-    return [REPO / "presets", Path.home() / ".config" / "dotfiles" / "presets"]
+    """Shipped presets first; the user's own (user/presets in their repo, then this machine's)
+    replace a shipped one of the same name."""
+    return [REPO / "presets", REPO / "user" / "presets", _machine_dir() / "presets"]
 
 
 def _tty(args: argparse.Namespace):
@@ -259,11 +287,16 @@ def _preset_ref(args: argparse.Namespace, path: Path) -> str:
 
 def _context(args: argparse.Namespace) -> Context:
     config_path = _config_path(args)
+    for name in _migrate_machine_files(config_path):
+        print(f"note: moved {name} to {_machine_dir()}/ (this machine's files now live outside the repo)")
     overlay = _overlay_path(config_path)
-    profile_path = config_path.with_name("profile.yaml")
+    profile_path = _machine_dir() / "profile.yaml"
     ref = _preset_ref(args, profile_path)
     preset = presets.find(ref, _preset_folders()) if ref else None
-    config = load(config_path, overlay, home_dir=REPO / "home", profile=profile_path, preset=preset)
+    user = REPO / "user" / "config.yaml"
+    config = load(
+        config_path, overlay, home_dir=REPO / "home", profile=profile_path, preset=preset, user=user
+    )
     facts = detect()
     config = _profile(args, config, facts, profile_path, preset, ref)
     config, rule_notes = apply_rules(config, facts.rule_facts())

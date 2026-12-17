@@ -74,3 +74,16 @@ def test_blocked_words_read_without_validating_the_rest(tmp_path):
     assert blocked_words(base, local) == ("acme",)
     write(local, "blocked_words: null\n")
     assert blocked_words(base, local) == ()
+
+
+def test_the_commit_hook_reads_blocked_words_from_the_machine_dir(tmp_path, monkeypatch, capsys):
+    # After spec 0011 config.local.yaml lives in ~/.config/dotfiles/; the hook must still see it.
+    from dotkit import hooks
+
+    machine = tmp_path / "machine"
+    machine.mkdir()
+    (machine / "config.local.yaml").write_text("blocked_words: [acme-secret-project]\n")
+    monkeypatch.setenv("DOTFILES_MACHINE_DIR", str(machine))
+    msg = tmp_path / "msg"
+    msg.write_text("work on acme-secret-project\n")
+    assert hooks.main([str(msg)]) == 1

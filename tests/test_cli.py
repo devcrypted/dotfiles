@@ -92,6 +92,7 @@ def test_every_task_is_documented_in_features():
 
 def test_cloud_links_the_local_overlay_once(tmp_path, monkeypatch):
     monkeypatch.setattr(cli, "REPO", tmp_path)
+    monkeypatch.setenv("DOTFILES_MACHINE_DIR", str(tmp_path))
     (tmp_path / "cloud.yaml").write_text("upgrade: false")
     config = tmp_path / "config.yaml"
     cli._use_cloud_overlay(config)
@@ -141,3 +142,26 @@ def test_json_plan_prints_only_one_json_document(make_ctx, capsys):
     assert data["changes"] == [
         {"task": "counter", "action": "change", "summary": "do it", "status": "planned"}
     ]
+
+
+def test_machine_files_live_in_the_machine_dir(monkeypatch, tmp_path):
+    monkeypatch.setenv("DOTFILES_MACHINE_DIR", str(tmp_path / "m"))
+    assert cli._machine_dir() == tmp_path / "m"
+    monkeypatch.delenv("DOTFILES_MACHINE_DIR")
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "xdg"))
+    assert cli._machine_dir() == tmp_path / "xdg/dotfiles"
+
+
+def test_old_machine_files_next_to_the_repo_move_once(monkeypatch, tmp_path):
+    repo, machine = tmp_path / "repo", tmp_path / "machine"
+    repo.mkdir()
+    (repo / "cloud.yaml").write_text("upgrade: false\n")
+    (repo / "profile.yaml").write_text("profile: {role: server}\n")
+    (repo / "config.local.yaml").symlink_to("cloud.yaml")
+    monkeypatch.setenv("DOTFILES_MACHINE_DIR", str(machine))
+    moved = cli._migrate_machine_files(repo / "config.yaml")
+    assert sorted(moved) == ["config.local.yaml", "profile.yaml"]
+    assert (machine / "profile.yaml").read_text() == "profile: {role: server}\n"
+    assert (machine / "config.local.yaml").resolve() == (repo / "cloud.yaml").resolve()
+    assert not (repo / "profile.yaml").exists() and not (repo / "config.local.yaml").is_symlink()
+    assert cli._migrate_machine_files(repo / "config.yaml") == []  # nothing left to move

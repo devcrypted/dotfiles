@@ -39,6 +39,7 @@ def repo(tmp_path, monkeypatch):
     (repo / "presets" / "small-server.yaml").write_text(SERVER)
     monkeypatch.setattr(cli, "REPO", repo)
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("DOTFILES_MACHINE_DIR", str(repo))  # profile.yaml beside the test config
     monkeypatch.setattr(cli, "detect", lambda: FACTS)
     monkeypatch.setattr(onboard.Hardware, "probe", classmethod(lambda cls, facts: HW))
     monkeypatch.setattr(onboard, "git_identity", lambda: User(name="Ada Lovelace", email="ada@example.com"))
@@ -102,7 +103,7 @@ def test_an_unknown_preset_lists_what_exists(repo):
 
 
 def test_a_preset_from_the_users_own_folder_and_from_a_path(repo, tmp_path):
-    mine = tmp_path / "home" / ".config" / "dotfiles" / "presets"
+    mine = repo / "user" / "presets"  # the user's own presets live in their repo (spec 0011)
     mine.mkdir(parents=True)
     (mine / "mine.yaml").write_text("about: Mine\nprofile: {personas: [python]}\n")
     assert _run(repo, "plan", "-y", "--preset", "mine").config.profile.personas == ("python",)

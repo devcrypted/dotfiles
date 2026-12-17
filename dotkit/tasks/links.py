@@ -39,11 +39,7 @@ def desired_links(ctx: Context) -> dict[Path, Path]:
     links: dict[Path, Path] = {}
     owner: dict[Path, str] = {}
     for module in ctx.config.enabled_modules:
-        root = ctx.repo / "home" / module
-        for source in sorted(root.rglob("*")):
-            if source.is_dir() and not source.is_symlink():
-                continue
-            target = ctx.home / source.relative_to(root)
+        for target, source in sorted(_module_files(ctx, module).items()):
             if target in links:
                 raise ConfigError(
                     f"{ctx.show(target)} is provided by both modules {owner[target]!r} and {module!r}"
@@ -51,6 +47,18 @@ def desired_links(ctx: Context) -> dict[Path, Path]:
             links[target] = source
             owner[target] = module
     return links
+
+
+def _module_files(ctx: Context, module: str) -> dict[Path, Path]:
+    """target in $HOME -> source for one module: home/<module>/ (upstream), with each file in
+    user/modules/<module>/ (the user's layer, spec 0011) replacing the one at the same path."""
+    files: dict[Path, Path] = {}
+    for root in (ctx.repo / "home" / module, ctx.repo / "user" / "modules" / module):
+        for source in sorted(root.rglob("*")):
+            if source.is_dir() and not source.is_symlink():
+                continue
+            files[ctx.home / source.relative_to(root)] = source
+    return files
 
 
 def _previously_managed(ctx: Context) -> set[Path]:

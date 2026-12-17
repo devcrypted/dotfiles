@@ -18,6 +18,8 @@ from pathlib import Path
 
 import yaml
 
+from .paths import machine_dir
+
 REPO = Path(__file__).resolve().parent.parent
 
 
@@ -54,7 +56,10 @@ def blocked_words(*files: Path) -> tuple[str, ...]:
 
 def main(argv: list[str]) -> int:
     try:
-        words = blocked_words(REPO / "config.yaml", REPO / "config.local.yaml")
+        local = machine_dir() / "config.local.yaml"
+        if not local.exists():  # before spec 0011 it sat beside config.yaml
+            local = REPO / "config.local.yaml"
+        words = blocked_words(REPO / "config.yaml", local)
     except (OSError, ValueError, yaml.YAMLError) as exc:
         print(f"blocked-words: {exc}", file=sys.stderr)
         return 1

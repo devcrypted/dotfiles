@@ -226,6 +226,7 @@ apps:
   bitwarden: # no apt repo, so `./install.sh upgrade` refetches the .deb
     about: Password manager
     when: [desktop]
+    requires: {arch: [amd64]} # Bitwarden publishes x86-64 packages only
     deb:
       package: bitwarden
       url: {amd64: "https://bitwarden.com/download/?app=desktop&platform=linux&variant=deb"}
@@ -238,8 +239,8 @@ apps:
     script: {command: zed, url: https://zed.dev/install.sh}
   # Flatpak only: these vendors publish no apt package, repo or .deb.
   whatsie: {about: WhatsApp client, when: [desktop], flatpak: com.ktechpit.whatsie}
-  todoist: {about: Todoist task manager, when: [desktop], flatpak: com.todoist.Todoist}
-  jan: {about: Offline local-LLM chat app, when: [desktop, heavy], flatpak: ai.jan.Jan}
+  todoist: {about: Todoist task manager, when: [desktop], requires: {arch: [amd64]}, flatpak: com.todoist.Todoist} # x86-64 only on Flathub
+  jan: {about: Offline local-LLM chat app, when: [desktop, heavy], requires: {arch: [amd64]}, warns: {ram_gb: 16}, flatpak: ai.jan.Jan} # x86-64 only on Flathub
   podman-desktop:
     about: Containers GUI (Podman)
     when: [desktop, heavy]
@@ -381,9 +382,31 @@ docker:
   enabled: true # an existing docker install (docker.io, Docker Desktop) is kept
 nvidia:
   enabled: auto # auto = NVIDIA GPU present and not WSL (WSL uses the Windows driver)
-  flavor: open # open | proprietary
+  # auto: open for GTX 16/RTX and newer, the proprietary 580 branch for GTX 10 and older,
+  # nothing for older still (no current driver). Or force open | proprietary.
+  flavor: auto
+  # The last driver for GTX 10 and older; the first package that exists is installed
+  # (RPM Fusion's main akmod-nvidia is 580 until it moves on and adds -580xx).
+  legacy: {apt: [cuda-drivers-580], dnf: [akmod-nvidia-580xx, akmod-nvidia]}
+  hybrid_packages: [switcheroo-control] # laptops with two GPUs: run apps on the NVIDIA GPU on request
   container_toolkit: true # GPU access from Docker containers (when Docker is installed)
   cuda: true # CUDA toolkit from NVIDIA's repo (on WSL too)
+site: https://dot.kamal.sh # the configurator website (web/); `./install.sh hardware` links to it
+
+# Compatibility rules for built-in options (spec 0010). Apps and personas take the same keys:
+#   requires: {fact: [values]}  the machine must have one of the values for every fact
+#   needs: [options]            switched on with it (and said so)
+#   conflicts: [options]        can't be on together
+#   warns: {ram_gb: 8}          allowed, with a warning below the minimum
+# Facts and their values are listed in dotkit/rules.py (LABELS). What doesn't fit is skipped
+# with its reason in the run summary; the website disables it with the same reason.
+rules:
+  nvidia: {requires: {gpu: [nvidia, nvidia-legacy], virt: [none, vm]}} # WSL uses the Windows driver
+  cuda: {requires: {gpu: [nvidia, nvidia-legacy]}}
+  container_toolkit: {needs: [docker, nvidia]}
+  docker: {requires: {virt: [none, vm, wsl]}} # a container uses its host's engine
+  harden: {requires: {distro: [linuxmint], virt: [none, vm]}}
+  cinnamon: {requires: {distro: [linuxmint], role: [desktop]}}
 ssh:
   generate_key: true # ~/.ssh/id_ed25519 if missing
 sudo_nopasswd: false # true: sudo never asks for a password (set it per machine in config.local.yaml)

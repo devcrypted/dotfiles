@@ -1,6 +1,6 @@
 # 0010: Hardware facts and one set of compatibility rules
 
-Status: approved
+Status: done
 
 ## Why
 
@@ -52,18 +52,19 @@ Each rule produces a plain reason, e.g. "Needs a 64-bit Intel/AMD CPU; this mach
   enroll the key, and after the run the module's signature is checked.
 - Hybrid laptops keep the integrated GPU driving the display and get PRIME offload tooling;
   VMs and containers get no GPU driver unless a real GPU is passed through.
-- Docker on Fedora: `podman-docker`/`moby-engine` are shown in the plan as replaced, not a
-  dnf error.
+- Docker: `podman-docker` (Podman's `docker` wrapper, which conflicts with Docker's packages)
+  is shown in the plan as replaced and removed first, not a dnf error. A real engine already
+  installed (`moby-engine`, `docker.io`) is kept, as before.
 - `./install.sh hardware` prints the detected facts and a website link pre-filled with them.
 
 ## Acceptance
 
-- [ ] Fact detection is tested against recorded sysfs, lspci and mokutil output for: NVIDIA Turing+, Pascal, Kepler, AMD, Intel, hybrid laptop, VM, WSL, container, arm64.
-- [ ] One shared file of rule test cases passes in pytest and in `node --test` (website and installer always agree).
-- [ ] `plan` per hardware profile × each e2e distro: no change that its rules forbid; skipped items carry reasons.
-- [ ] Flavor `auto` picks open, legacy or none correctly for each NVIDIA class; Secure Boot paths covered.
-- [ ] Every app either works on arm64 or declares `arch`; every conflict found in research is a rule.
-- [ ] Full e2e passes on all six images; `TESTING.md` lists a short real-hardware checklist.
+- [x] Fact detection is tested against recorded sysfs, lspci and mokutil output for: NVIDIA Turing+, Pascal, Kepler, AMD, Intel, hybrid laptop, VM, WSL, container, arm64.
+- [x] One shared file of rule test cases passes in pytest and in `node --test` (website and installer always agree).
+- [x] `plan` per hardware profile × each e2e distro: no change that its rules forbid; skipped items carry reasons.
+- [x] Flavor `auto` picks open, legacy or none correctly for each NVIDIA class; Secure Boot paths covered.
+- [x] Every app either works on arm64 or declares `arch`; every conflict found in research is a rule.
+- [x] Full e2e passes on all six images; `TESTING.md` lists a short real-hardware checklist.
 
 ## Out of scope
 

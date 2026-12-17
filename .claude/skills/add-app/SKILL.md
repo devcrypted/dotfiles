@@ -39,6 +39,11 @@ ones were ruled out.
 
 ## 3. Write and verify
 
+- Compatibility rules ([MANAGING.md](../../../MANAGING.md#compatibility-rules)): check which
+  CPU architectures each source publishes (Flathub: `curl -s https://flathub.org/api/v2/summary/<id>`
+  lists `arches`; a vendor repo: its `Release` file; a download: its arm64 URL). x86-64 only
+  means `requires: {arch: [amd64]}`. Add `needs`, `conflicts` or `warns: {ram_gb: N}` when
+  they apply.
 - Short trailing comment when the name doesn't say what it is.
 - `python3 -m pytest -q` (tests load the real `config.yaml`), then `./install.sh plan`
   if a machine is available.

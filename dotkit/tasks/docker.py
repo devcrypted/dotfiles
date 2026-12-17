@@ -13,6 +13,7 @@ from ..system import output, run
 from .base import Change, Context, Task
 
 REPO = "docker"
+PODMAN_SHIM = "podman-docker"
 PACKAGES = ["docker-ce", "docker-ce-cli", "containerd.io", "docker-buildx-plugin", "docker-compose-plugin"]
 REPOS = {
     "debian": AptRepo(
@@ -41,7 +42,13 @@ class Docker(Task):
         changes = []
         # An existing docker (distro docker.io, or Docker Desktop on WSL) is respected:
         # swapping engines would remove packages and disrupt running containers.
-        if shutil.which("docker") is None:
+        # podman-docker's `docker` is a wrapper around Podman, not an engine, and Docker's
+        # packages conflict with it (spec 0010): it is replaced, never mistaken for Docker.
+        shim = PODMAN_SHIM in ctx.pm.installed([PODMAN_SHIM])
+        if shim:
+            summary = f"replace {PODMAN_SHIM} (Podman's docker command) with Docker Engine"
+            changes.append(Change(summary, partial(_install, ctx, remove=[PODMAN_SHIM])))
+        elif shutil.which("docker") is None:
             changes.append(Change("install Docker Engine (includes buildx)", partial(_install, ctx)))
         elif not _has_buildx():
             package = _buildx_package(ctx)
@@ -75,7 +82,9 @@ def _buildx_package(ctx: Context) -> str | None:
     return "docker-buildx" if ctx.pm.available("docker-buildx") else None
 
 
-def _install(ctx: Context) -> None:
+def _install(ctx: Context, remove: list[str] | None = None) -> None:
+    if remove:
+        ctx.pm.remove(remove)
     ctx.pm.ensure(REPO, REPOS[ctx.facts.family])
     ctx.pm.install(PACKAGES)
     # Debian's package starts the engine itself; Fedora's leaves the service off.

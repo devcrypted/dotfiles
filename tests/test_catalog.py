@@ -62,7 +62,10 @@ def test_catalog_command_prints_the_same_json():
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
 def test_page_logic():
-    subprocess.run(["node", "--test", "web/public/logic.test.mjs", "web/worker.test.mjs"], check=True)
+    subprocess.run(
+        ["node", "--test", "web/public/logic.test.mjs", "web/public/rules.test.mjs", "web/worker.test.mjs"],
+        check=True,
+    )
 
 
 def test_catalog_lists_the_presets_with_their_answers():
@@ -112,3 +115,14 @@ def test_catalog_windows_presets_command_prints_the_same_json():
         ["python3", "-m", "dotkit", "catalog", "windows-presets"], capture_output=True, text=True, check=True
     ).stdout
     assert json.loads(out) == windows_presets(Path())
+
+
+def test_catalog_carries_the_compatibility_rules_for_the_website():
+    data = build(Path())
+    rules = data["rules"]
+    assert rules["labels"]["arch"]["arm64"] == "an ARM64 CPU"
+    assert rules["options"]["nvidia"]["requires"]["gpu"] == ["nvidia", "nvidia-legacy"]
+    assert rules["options"]["container_toolkit"] == {"needs": ["docker", "nvidia"]}
+    # An app's rules travel with it, and only the keys it sets (never an empty one).
+    keys = {"requires", "needs", "conflicts", "warns"}
+    assert all(a[k] for a in data["linux"]["apps"].values() for k in keys & set(a))

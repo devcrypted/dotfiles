@@ -157,3 +157,8 @@ def test_remove_deletes_only_our_file(repo_dir, calls):
 
 def test_there_are_no_duplicate_sources_to_drop(repo_dir):
     assert Dnf(FEDORA).duplicates() == {}
+
+
+def test_remove_uninstalls_packages(calls):
+    Dnf(FEDORA).remove(["podman-docker"])
+    assert ["dnf", "remove", "-y", "podman-docker"] in [argv for argv, _ in calls]

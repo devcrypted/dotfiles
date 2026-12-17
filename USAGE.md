@@ -11,6 +11,7 @@ To preview first, or to pass flags, clone yourself or pass them through:
 git clone https://github.com/devcrypted/dotfiles.git ~/dotfiles && cd ~/dotfiles
 ./install.sh plan                                   # preview, then ./install.sh
 curl -fsSL https://dot.kamal.sh | bash -s -- plan   # same, straight from the URL
+./install.sh hardware                               # what this machine is, and a pre-filled website link
 ```
 
 The first run checks the hardware and asks a few questions: desktop or server, which

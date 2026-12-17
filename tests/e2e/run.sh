@@ -29,11 +29,11 @@ ln -s /nonexistent ~/.zshrc
 pass "plan is read-only"
 
 install
-expect '^Done: [1-9][0-9]* changed'
+expect '^Apply complete! .* \([1-9][0-9]* tasks?\)\.$'
 pass "first run applied changes"
 
 install
-expect '^Done: 0 changed'
+expect '^No changes\. This machine matches the configuration\.$'
 pass "second run is a no-op"
 
 [[ "$(getent passwd "$(id -un)" | cut -d: -f7)" == */fish ]] || fail "login shell is not fish"
@@ -94,14 +94,14 @@ pass "shared functions and extract work in every shell"
 # Change the config: only the affected tasks may change.
 sed -i 's/default: fish/default: zsh/; s/, zoxide: latest//; s/g: git, //' "$cfg"
 install
-expect '^Done: 3 changed'
+expect '^Apply complete! .* \(3 tasks\)\.$'
 expect 'set login shell to zsh'
 expect 'remove zoxide'
 [[ "$(getent passwd "$(id -un)" | cut -d: -f7)" == */zsh ]] || fail "login shell is not zsh"
 ! grep -q zoxide ~/.config/mise/config.toml || fail "zoxide still configured"
 ! grep -q 'alias g=' ~/.config/dotfiles/aliases.sh || fail "removed alias still rendered"
 install
-expect '^Done: 0 changed'
+expect '^No changes\. This machine matches the configuration\.$'
 pass "config change applied exactly, then idempotent"
 
 # Disabling a module prunes its links.
@@ -113,7 +113,7 @@ pass "disabled module pruned"
 # `prompt: builtin` swaps Starship for each shell's dependency-free prompt.
 echo "prompt: builtin" >>"$cfg"
 install
-expect '^Done: 1 changed'
+expect '^Apply complete! .* \(1 task\)\.$'
 bash -i -c '__dotfiles_prompt; [[ $PS1 == *❯* ]]' 2>/dev/null || fail "bash builtin prompt"
 zsh -i -c '[[ $PROMPT == *vcs_info* ]]' 2>/dev/null || fail "zsh builtin prompt"
 fish -i -c 'fish_prompt | string match -q "*❯*"' 2>/dev/null || fail "fish builtin prompt"
@@ -125,7 +125,7 @@ mkdir -p ~/.config/htop && echo "hide_threads=1" >~/.config/htop/htoprc
 [[ -L ~/.config/htop/htoprc && -f home/htop/.config/htop/htoprc ]] || fail "adopt did not move and link"
 grep -q 'modules: \[git, nvim, starship, htop\]' "$cfg" || fail "adopt did not enable the module"
 install
-expect '^Done: 0 changed'
+expect '^No changes\. This machine matches the configuration\.$'
 pass "adopt brings a new config under management"
 
 # A preset (here from the user's own folder): chosen by flag, kept in profile.yaml, applied by the plan.

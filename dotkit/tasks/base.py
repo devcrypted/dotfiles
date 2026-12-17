@@ -47,6 +47,7 @@ class Change:
 
     summary: str
     apply: Callable[[], object]
+    action: str = ""  # add | change | remove | replace; empty: read from the summary's verb (output.py)
 
 
 class Task(ABC):

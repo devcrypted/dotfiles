@@ -8,6 +8,7 @@ hybrid laptop, a VM, WSL, a container and an ARM machine.
 from __future__ import annotations
 
 import json
+import math
 import platform
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -134,7 +135,7 @@ def detect_hardware(
         hybrid=hybrid,
         laptop=_read(root / "sys/class/dmi/id/chassis_type") in LAPTOP_CHASSIS,
         secure_boot=secure_boot,
-        ram_gb=round(ram_kb / 1024 / 1024),
+        ram_gb=math.ceil(ram_kb / 1024 / 1024),  # MemTotal is a little below the installed RAM
         root_fs=root_fs(),
         nvidia_device=nvidia,
     )

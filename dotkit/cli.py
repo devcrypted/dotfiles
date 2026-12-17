@@ -16,10 +16,11 @@ from . import catalog, onboard, presets, reinstall, rules, system
 from .adopt import AdoptError, adopt
 from .config import Config, ConfigError, Profile, apply_rules, gaps, load, resolve
 from .hardware import link_query
+from .output import Output
 from .pm import package_manager
 from .state import State, fingerprint
 from .system import CommandError, Facts, UnsupportedSystem, detect, sudo
-from .tasks import TASKS, Context, Task
+from .tasks import TASKS, Change, Context, Task
 
 REPO = Path(__file__).resolve().parent.parent
 # Commands that ask the profile questions when this machine hasn't answered them yet.
@@ -113,6 +114,7 @@ def _parse(argv: list[str] | None) -> argparse.Namespace:
     )
     p.add_argument("--module", help="adopt: module name under home/ (default: guessed from the path)")
     p.add_argument("--config", type=Path, help="config file (default: config.yaml)")
+    p.add_argument("--json", action="store_true", help="plan/apply: print one JSON document, nothing else")
     p.add_argument("--only", type=_csv, default=[], metavar="TASK,..", help="run only these tasks")
     p.add_argument("--skip", type=_csv, default=[], metavar="TASK,..", help="skip these tasks")
     once = p.add_mutually_exclusive_group()
@@ -404,16 +406,18 @@ class Runner:
         self.command = args.command
         self.rerun = set(args.rerun)
         self.applying = self.command in ("apply", "upgrade")
+        self._current: Change | None = None
         if self.command == "upgrade":
             self.rerun.add("upgrade")  # the one-time system full-upgrade task
-        self.color = sys.stdout.isatty() and "NO_COLOR" not in os.environ
+        self.out = Output(json_mode=getattr(args, "json", False))
+        self.color = self.out.color
 
     def run(self, tasks: list[Task]) -> int:
         ctx = self.ctx
         shells = ", ".join(
             f"{s} (default)" if s == ctx.config.shells.default else s for s in ctx.config.shells.install
         )
-        print(self._paint("1", f"dotfiles {self.command}") + f"  {ctx.facts.pretty} · {shells}")
+        self._say(self._paint("1", f"dotfiles {self.command}") + f"  {ctx.facts.pretty} · {shells}")
         if ctx.config.profile:
             p = ctx.config.profile
             extras = [*p.personas, *(name for name in ("gpu", "docker", "heavy") if getattr(p, name))]
@@ -421,7 +425,9 @@ class Runner:
                 extras.append("harden" if p.harden == "standard" else "harden:aggressive")
             if p.cinnamon and ctx.facts.distro_id == "linuxmint":
                 extras.append("cinnamon")
-            print(self._paint("2", f"  profile: {p.role}{''.join(f' +{e}' for e in extras)} (profile.yaml)"))
+            self._say(
+                self._paint("2", f"  profile: {p.role}{''.join(f' +{e}' for e in extras)} (profile.yaml)")
+            )
 
         changed = unchanged = 0
         for task in tasks:
@@ -434,23 +440,37 @@ class Runner:
             except BrokenPipeError:
                 raise  # nobody is reading the output: not a task failure
             except (CommandError, OSError) as exc:  # OSError covers network failures too
-                self._line("!", task.name, str(exc))
-                tail = getattr(exc, "output", "").strip().splitlines()[-25:]
-                print("\n".join(f"      {line}" for line in tail))
+                detail = f"{exc}\n{getattr(exc, 'output', '')}"
+                self.out.failed(task.name, self._current or Change("plan", lambda: None), detail)
                 ctx.state.save()
-                print(self._paint("31", "Failed.") + " Fix the error above and rerun; finished work is kept.")
+                self._finish_notes()
+                self.out.finish(applying=self.applying)
+                self._say(
+                    self._paint("31", "Failed.") + " Fix the error above and rerun; finished work is kept."
+                )
                 return 1
             changed += did_change
             unchanged += not did_change
 
         if self.applying:
             ctx.state.save()
-            print(f"Done: {changed} changed, {unchanged} unchanged.")
-        else:
-            print(f"Plan: {changed} to change, {unchanged} unchanged.")
-        for note in ctx.notes:
-            print(self._paint("33", "note: ") + note)
+        if self.command == "status":
+            print(f"Status: {changed} with pending changes, {unchanged} up to date.")
+            return 0
+        self._finish_notes()
+        self.out.finish(applying=self.applying)
         return 0
+
+    def _finish_notes(self) -> None:
+        notes = self.ctx.notes
+        self.out.skipped([n for n in notes if n.startswith("skipped ")])
+        for note in notes:
+            if not note.startswith("skipped "):
+                self.out.note(note)
+
+    def _say(self, text: str) -> None:
+        if not self.out.json:
+            print(text, flush=True)
 
     def _run_task(self, task: Task) -> bool:
         """Plan (and when applying, execute) one task. Returns True if it had changes."""
@@ -458,22 +478,24 @@ class Runner:
         print_id = fingerprint(task.fingerprint(ctx))
         record = ctx.state.once_record(task.name) if task.once else None
         if record and record["fingerprint"] == print_id and task.name not in self.rerun:
-            self._line("=", task.name, f"done {record['at'][:10]} (one-time; --rerun {task.name})")
+            if self.command == "status":
+                self._line("=", task.name, f"done {record['at'][:10]} (one-time; --rerun {task.name})")
             return False
 
         changes = task.plan(ctx)
         if self.command == "upgrade":
             changes = [*changes, *task.upgrade(ctx)]
-        if not changes:
-            self._line("=", task.name, "ok")
-        elif self.command == "status":
-            self._line("+", task.name, f"{len(changes)} pending")
-        else:
-            self._line("+", task.name, task.summary if self.command == "plan" else "")
+        if self.command == "status":
+            self._line("+" if changes else "=", task.name, f"{len(changes)} pending" if changes else "ok")
+        elif changes and not self.applying:
+            self.out.plan_task(task.name, changes)
+        elif changes:
             for change in changes:
-                print(f"      {change.summary}", flush=True)
-                if self.applying:
-                    change.apply()
+                self._current = change
+                self.out.start(task.name, change)
+                change.apply()
+                self.out.done(task.name, change)
+            self._current = None
 
         if self.applying:
             task.commit(ctx)

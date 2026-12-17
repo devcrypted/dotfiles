@@ -158,3 +158,8 @@ def test_facts_give_rules_the_hardware_plus_distro_and_family():
         "distro": "linuxmint",
         "ram_gb": "8",
     }
+
+
+def test_ram_is_the_installed_size_not_the_usable_total(tmp_path):
+    # A 16 GB machine reports ~15.4 GiB in MemTotal (firmware and kernel reserve some).
+    assert detect(machine(tmp_path, [], ram_kb=16_140_000)).ram_gb == 16

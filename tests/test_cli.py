@@ -54,7 +54,7 @@ def test_plan_never_applies(make_ctx, capsys):
     task = Counter("a")
     cli.Runner(make_ctx(), _args("plan")).run([task])
     assert task.applied == 0
-    assert "Plan: 1 to change" in capsys.readouterr().out
+    assert "Plan: 0 to add, 1 to change, 0 to remove (1 task)." in capsys.readouterr().out
 
 
 def test_failure_returns_nonzero_and_shows_output(make_ctx, capsys):
@@ -130,3 +130,14 @@ def test_hardware_prints_the_facts_and_a_prefilled_website_link(monkeypatch, cap
     assert "GPU          an older NVIDIA GPU (GTX 10 or older), hybrid laptop" in out
     assert "Secure Boot  on" in out
     assert "https://dot.kamal.sh/?os=fedora&gpu=nvidia-legacy&hybrid=1&arch=amd64&machine=laptop" in out
+
+
+def test_json_plan_prints_only_one_json_document(make_ctx, capsys):
+    import json
+
+    args = argparse.Namespace(command="plan", rerun=[], json=True)
+    assert cli.Runner(make_ctx(), args).run([Counter("a")]) == 0
+    data = json.loads(capsys.readouterr().out)
+    assert data["changes"] == [
+        {"task": "counter", "action": "change", "summary": "do it", "status": "planned"}
+    ]

@@ -18,6 +18,7 @@ so our updates and their changes never collide.
 - The installer installs `dots`, and asks whether to set up the private copy and the AI skill
   (spec 0012). (Owner.)
 - Python, on today's tested `dotkit` core; Rust is revisited later. (Asked; chosen.)
+- Plan and apply output in Terraform's style. (Owner.)
 
 ## Behaviour
 
@@ -46,6 +47,13 @@ anything that changes the system, exit 0 on success, 1 on error, 2 when confirma
 | Repo | `init` (create `~/.dotfiles`, move an old `~/dotfiles` and relink), `init --private` (private GitHub copy via `gh`, `upstream` remote), `update` (merge upstream, then `plan`), `check` (secrets and PII in `user/`), `save [-m] [--push]` (check, commit, push only with `--push`) |
 | AI | `skill install|remove|status` (spec 0012) |
 
+- **Output** (plan and apply, every command that changes something), in Terraform's style.
+  Each change has an action: `+` add (green), `~` change (yellow), `-` remove (red), `-/+`
+  replace (red/green). Changes are indented under their task, with details one level deeper.
+  Skipped items are grey `#` lines with their reason. Plan ends with `Plan: 3 to add, 1 to
+  change, 1 to remove.`; apply prints each change as it starts and finishes (`+ docker: Installing… done
+  after 42s`) and ends with `Apply complete! 3 added, 1 changed, 1 removed.` Colour follows
+  `NO_COLOR` and is off when not a terminal; `--json` carries the same actions.
 - **Safety**: `adopt`, `save` and `edit` refuse files with secrets or personal data (the
   repo's gitleaks and PII rules) and name the line; secrets belong in env files or a secret
   manager. `update` stops on any conflict outside `user/`, and offers to move such local edits
@@ -58,6 +66,7 @@ anything that changes the system, exit 0 on success, 1 on error, 2 when confirma
 ## Acceptance
 
 - [ ] Every command above with `--json`, `-y` and the exit codes; `plan`-style dry run before system changes.
+- [ ] Plan and apply output: every change carries an action; symbols, colours, indentation and the summary line match the rules above; `NO_COLOR` and non-terminals get no colour (snapshot tests).
 - [ ] A user override in `user/home` wins over `home/`; removing it falls back; tests cover links both ways.
 - [ ] `adopt` → `release` round-trips a file byte-for-byte; both refuse secrets/PII with the reason.
 - [ ] `update` on a private copy with `user/` changes merges upstream cleanly (test with two local repos); an edit outside `user/` is detected, not lost.

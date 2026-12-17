@@ -150,7 +150,11 @@ personas:
 # `./install.sh upgrade` updates all of them. Removing an app stops installing it; only
 # its mise tools are uninstalled. How-to: MANAGING.md#adding-an-application
 apps:
-  timeshift: {about: "System snapshots you can roll back to", apt: [timeshift], dnf: [timeshift]} # `sudo timeshift --create`
+  # System snapshots (the `snapshots` task sets them up). Timeshift's btrfs mode needs
+  # Ubuntu's @/@home layout, which Fedora doesn't use, so Fedora gets Snapper.
+  timeshift: {about: "System snapshots you can roll back to", only: [debian], apt: [timeshift]} # `sudo timeshift --create`
+  snapper: {about: "System snapshots you can roll back to", only: [fedora], dnf: [snapper]} # `sudo snapper list`
+  btrfs-assistant: {about: "GUI for Snapper snapshots and btrfs", when: [desktop], only: [fedora], dnf: [btrfs-assistant]}
   lazydocker: {about: "Terminal UI for Docker", when: [docker], mise: {lazydocker: latest}}
   doppler:
     about: Secrets manager CLI
@@ -348,6 +352,30 @@ upgrade: true # apt full-upgrade on the first run (later: ./install.sh upgrade)
 swap:
   enabled: true
   size: auto # auto: 2x RAM up to 2 GB, RAM up to 8 GB, else 4G. Or a size, e.g. 4G
+# System snapshots: Timeshift (Debian family) or Snapper (Fedora), whichever `apps`
+# installed. `keep`: how many of each kind to keep (0 = none); boot is Timeshift only.
+# `exclude`: big, fast-changing folders left out of snapshots. On a btrfs root each one
+# becomes its own subvolume (snapshots never include other subvolumes) and its data is
+# moved in once; on ext4 they go into Timeshift's exclude list. `stop`: services stopped
+# while that data moves, `restart`: restarted after. Per machine, in config.local.yaml:
+# keep a folder in snapshots with `snapshots: {exclude: {/var/log: null}}`, all of them
+# with `snapshots: {exclude: null}`.
+snapshots:
+  keep: {hourly: 0, daily: 0, weekly: 2, monthly: 1, boot: 0}
+  exclude:
+    /var/lib/docker: {stop: [docker.socket, docker.service]} # images and containers
+    /var/lib/containerd: {stop: [docker.socket, docker.service, containerd.service]} # Docker's image store
+    /var/lib/containers: {} # Podman
+    /var/lib/libvirt/images: {stop: [libvirtd.service]} # VM disks
+    /var/lib/flatpak: {} # Flatpak apps and runtimes update on their own
+    /var/cache: {stop: [packagekit.service]} # downloaded packages
+    /var/log: {restart: [systemd-journald.service, rsyslog.service]} # logs also survive a rollback
+    /var/tmp: {}
+# btrfs keeps space allocated in half-empty chunks until a balance gives it back, so a
+# disk can fill up while half of it is unused. true: a monthly balance timer
+# (etc/systemd/system/), plus one balance when much space is stuck. Only on btrfs.
+btrfs:
+  balance: true
 # docker and nvidia also need a "yes" in the machine's profile; `false` here vetoes them.
 docker:
   enabled: true # an existing docker install (docker.io, Docker Desktop) is kept

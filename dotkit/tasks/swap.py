@@ -7,7 +7,7 @@ from functools import partial
 from pathlib import Path
 
 from .. import system
-from ..system import output, run
+from ..system import run
 from .base import Change, Context, Task
 
 SWAPFILE = Path("/swapfile")
@@ -31,7 +31,7 @@ class Swap(Task):
             summary = f"enable the existing {SWAPFILE} now and at boot"
             return [Change(summary, _enable)]
         gb = swap_gb(ctx.config.swap.size, system.ram_gb())
-        if _root_fs() == "btrfs":
+        if system.root_fs() == "btrfs":
             ctx.note("swap: skipped, / is btrfs (see `btrfs filesystem mkswapfile`)")
             return []
         if _free_bytes() < (gb + _HEADROOM_GB) * _GIB:
@@ -72,10 +72,6 @@ def _enable() -> None:
     line = fstab_line(FSTAB.read_text())
     if line:
         run(["tee", "-a", str(FSTAB)], root=True, input=line)
-
-
-def _root_fs() -> str:
-    return output(["findmnt", "-n", "-o", "FSTYPE", "/"]).strip()
 
 
 def _free_bytes() -> int:

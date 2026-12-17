@@ -318,6 +318,11 @@ def swaps(table: Path = Path("/proc/swaps")) -> list[str]:
     return [line.split()[0] for line in _read(table).splitlines()[1:] if line.strip()]
 
 
+def root_fs() -> str:
+    """The filesystem type of / ("btrfs", "ext4", ...)."""
+    return output(["findmnt", "-n", "-o", "FSTYPE", "/"]).strip()
+
+
 def in_container() -> bool:
     if Path("/.dockerenv").exists() or Path("/run/.containerenv").exists():
         return True

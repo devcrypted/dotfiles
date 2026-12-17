@@ -222,6 +222,38 @@ class Swap:
 
 
 @dataclass(frozen=True)
+class Keep:
+    """How many snapshots of each kind to keep; 0 turns that kind off."""
+
+    hourly: int = 0
+    daily: int = 0
+    weekly: int = 0
+    monthly: int = 0
+    boot: int = 0  # Timeshift only
+
+
+@dataclass(frozen=True)
+class Exclude:
+    """Services to handle while a folder's existing data moves into its own subvolume."""
+
+    stop: tuple[str, ...] = ()  # stopped before the move, started after (if they were running)
+    restart: tuple[str, ...] = ()  # restarted after the move (if they were running)
+
+
+@dataclass(frozen=True)
+class Snapshots:
+    """System snapshots (Timeshift or Snapper) and the folders they leave out."""
+
+    keep: Keep = field(default_factory=Keep)
+    exclude: dict[str, Exclude] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class Btrfs:
+    balance: bool = False  # monthly balance timer, plus one balance when much space is stuck
+
+
+@dataclass(frozen=True)
 class Config:
     user: User = field(default_factory=User)
     shells: Shells = field(default_factory=Shells)
@@ -242,6 +274,8 @@ class Config:
     nvidia: Nvidia = field(default_factory=Nvidia)
     ssh: Ssh = field(default_factory=Ssh)
     swap: Swap = field(default_factory=Swap)
+    snapshots: Snapshots = field(default_factory=Snapshots)
+    btrfs: Btrfs = field(default_factory=Btrfs)
     cinnamon: Cinnamon = field(default_factory=Cinnamon)
     harden: Harden = field(default_factory=Harden)
     sudo_nopasswd: bool = False
@@ -510,6 +544,11 @@ def _convert(tp: Any, value: Any, where: str) -> Any:
             return value
         raise _type_error(where, "true or false", value)
 
+    if tp is int:
+        if isinstance(value, int) and not isinstance(value, bool):
+            return value
+        raise _type_error(where, "a whole number", value)
+
     if tp is str:
         if isinstance(value, str):
             return value
@@ -517,6 +556,15 @@ def _convert(tp: Any, value: Any, where: str) -> Any:
         raise _type_error(where, "a string" + hint, value)
 
     raise TypeError(f"unsupported config type {tp!r}")  # programming error, not user error
+
+
+def _check_snapshots(snapshots: Snapshots) -> None:
+    for kind, count in vars(snapshots.keep).items():
+        if count < 0:
+            raise ConfigError(f"snapshots.keep.{kind}: expected 0 or more, got {count}")
+    for path in snapshots.exclude:
+        if not path.startswith("/") or path.rstrip("/") == "":
+            raise ConfigError(f"snapshots.exclude: {path!r} must be an absolute folder other than /")
 
 
 def _check(config: Config, home_dir: Path | None) -> None:
@@ -535,6 +583,7 @@ def _check(config: Config, home_dir: Path | None) -> None:
     _check_aliases("aliases", config.aliases)
     if not _SWAP_SIZE.match(config.swap.size):
         raise ConfigError(f"swap.size: expected auto or a size such as 4G, got {config.swap.size!r}")
+    _check_snapshots(config.snapshots)
     for name in config.env:
         if not _ENV_NAME.match(name):
             raise ConfigError(f"env: invalid variable name {name!r}")

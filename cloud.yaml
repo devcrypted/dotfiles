@@ -24,7 +24,7 @@ tools: # the base tools are for interactive terminals; Claude uses none of them
   delta: null
   rtk: latest # compresses command output (hook: CLOUD.md#token-savings)
 
-apps: {timeshift: null}
+apps: {timeshift: null, snapper: null}
 fonts: []
 upgrade: false # a full-upgrade would blow the 5-minute budget
 docker: {enabled: false} # preinstalled; this also overrides the personas' need for it

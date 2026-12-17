@@ -1,0 +1,12 @@
+# Installed by the dotfiles `btrfs` task (btrfs.balance in config.yaml).
+[Unit]
+Description=Give back btrfs space held in half-empty chunks
+Documentation=https://btrfs.readthedocs.io/en/latest/Balance.html
+ConditionPathIsMountPoint=/
+
+[Service]
+Type=oneshot
+# Rewrite data and metadata chunks under half full, so their space returns to the pool.
+ExecStart=btrfs balance start -dusage=50 -musage=50 /
+Nice=19
+IOSchedulingClass=idle

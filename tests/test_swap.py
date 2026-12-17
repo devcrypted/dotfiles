@@ -19,7 +19,7 @@ def ctx(make_ctx, monkeypatch, tmp_path):
     monkeypatch.setattr(swap.system, "in_container", lambda: False)
     monkeypatch.setattr(swap.system, "swaps", lambda: [])
     monkeypatch.setattr(swap.system, "ram_gb", lambda: 4)
-    monkeypatch.setattr(swap, "_root_fs", lambda: "ext4")
+    monkeypatch.setattr(swap.system, "root_fs", lambda: "ext4")
     monkeypatch.setattr(swap, "_free_bytes", lambda: 100 * GIB)
     monkeypatch.setattr(swap, "SWAPFILE", tmp_path / "swapfile")
     return make_ctx(Config(swap=Swap(enabled=True)))
@@ -57,7 +57,7 @@ def test_not_enough_disk_or_btrfs_is_noted_not_attempted(ctx, monkeypatch):
     assert SwapTask().plan(ctx) == []
     assert any("not enough free disk" in n for n in ctx.notes)
     monkeypatch.setattr(swap, "_free_bytes", lambda: 100 * GIB)
-    monkeypatch.setattr(swap, "_root_fs", lambda: "btrfs")
+    monkeypatch.setattr(swap.system, "root_fs", lambda: "btrfs")
     assert SwapTask().plan(ctx) == []
     assert any("btrfs" in n for n in ctx.notes)
 

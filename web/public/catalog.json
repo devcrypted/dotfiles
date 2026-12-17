@@ -42,7 +42,22 @@
         "about": "System snapshots you can roll back to",
         "when": [],
         "families": [
-          "debian",
+          "debian"
+        ]
+      },
+      "snapper": {
+        "about": "System snapshots you can roll back to",
+        "when": [],
+        "families": [
+          "fedora"
+        ]
+      },
+      "btrfs-assistant": {
+        "about": "GUI for Snapper snapshots and btrfs",
+        "when": [
+          "desktop"
+        ],
+        "families": [
           "fedora"
         ]
       },

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from .apps import Apps
 from .base import Change, Context, Task
+from .btrfs import Btrfs
 from .cinnamon import Cinnamon
 from .cuda import Cuda
 from .docker import Docker
@@ -19,6 +20,7 @@ from .repos import Repos
 from .seeds import Seeds
 from .shellenv import ShellEnv
 from .shells import Shells
+from .snapshots import Snapshots
 from .ssh import Ssh
 from .sudo import Sudo
 from .swap import Swap
@@ -26,6 +28,7 @@ from .upgrade import Upgrade
 
 TASKS: tuple[Task, ...] = (
     Swap(),  # first: small machines need it for the installs below
+    Btrfs(),  # before installs: Docker, Flatpak and caches land outside snapshots
     Upgrade(),
     Packages(),
     Repos(),
@@ -37,6 +40,7 @@ TASKS: tuple[Task, ...] = (
     Mise(),
     Fonts(),
     Apps(),
+    Snapshots(),  # after apps: configures the snapshot tool they installed
     Seeds(),  # after apps: a seed describes an installed app's first run
     Cinnamon(),  # after apps: the panel's favorites and shortcuts point at them
     Docker(),

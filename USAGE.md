@@ -106,6 +106,16 @@ ssh: {generate_key: false}
 harden: {skip: [firewall]}       # Mint: leave ufw alone
 ```
 
+## Snapshots and disk space
+
+Timeshift (Debian family) or Snapper (Fedora) keeps 2 weekly and 1 monthly snapshot by
+default (`snapshots.keep`). On a btrfs root, the folders that churn the most (Docker
+images, Flatpak, package caches, logs, VM disks) live in their own subvolumes, so
+snapshots stay small. A monthly balance gives back space btrfs keeps allocated in
+half-empty chunks. `./install.sh plan` lists each folder it will move; take a snapshot
+afterwards, because older snapshots still hold the old data until they expire or are
+deleted. Settings and per-machine switches: `snapshots` and `btrfs` in `config.yaml`.
+
 ## Linux Mint (Cinnamon)
 
 On a desktop running Linux Mint with Cinnamon, the setup asks whether to apply the

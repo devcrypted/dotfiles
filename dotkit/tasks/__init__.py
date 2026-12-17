@@ -37,9 +37,9 @@ TASKS: tuple[Task, ...] = (
     ShellEnv(),
     Shells(),
     Git(),
-    Hooks(),  # after git: commits need an identity
     Mise(),
     Dots(),  # after mise: uv comes from `tools`
+    Hooks(),  # after git (commits need an identity) and mise (pre-commit comes from uv)
     Fonts(),
     Apps(),
     Snapshots(),  # after apps: configures the snapshot tool they installed

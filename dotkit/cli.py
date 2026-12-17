@@ -6,6 +6,8 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import shlex
+import subprocess
 import sys
 from dataclasses import fields, replace
 from datetime import datetime
@@ -13,7 +15,7 @@ from pathlib import Path
 
 import yaml
 
-from . import catalog, onboard, presets, reinstall, repo, rules, system
+from . import catalog, files, onboard, presets, reinstall, repo, rules, software, system
 from .adopt import AdoptError, adopt
 from .config import Config, ConfigError, Profile, apply_rules, gaps, load, resolve
 from .hardware import link_query
@@ -28,7 +30,9 @@ REPO = Path(__file__).resolve().parent.parent
 COMMANDS = (
     *("apply", "plan", "status", "upgrade", "reinstall", "setup", "cloud", "adopt", "catalog", "hardware"),
     *("init", "update", "check", "save", "doctor"),
+    *("which", "edit", "release", "scan", "search", "add", "remove"),
 )
+FILE_COMMANDS = ("adopt", "which", "edit", "release", "scan", "search", "add", "remove")
 REPO_COMMANDS = ("init", "update", "check", "save", "doctor")
 # Commands that ask the profile questions when this machine hasn't answered them yet.
 _ONBOARDING = ("apply", "plan", "upgrade")
@@ -40,8 +44,10 @@ def main(argv: list[str] | None = None) -> int:
     if os.geteuid() == 0 and os.environ.get("SUDO_USER"):
         _error("run as your normal user, not with sudo; it asks for a password when needed")
         return 2
-    if args.command == "adopt":
-        return _adopt(args)
+    if args.command == "adopt" and args.upstream:
+        return _adopt(args)  # maintainers: into home/ and config.yaml
+    if args.command in FILE_COMMANDS:
+        return _file_command(args)
     if args.command == "hardware":
         return _hardware(args)
     if args.command in REPO_COMMANDS:
@@ -53,7 +59,7 @@ def main(argv: list[str] | None = None) -> int:
             _error(str(exc))
             return 2
         return 0
-    if args.names and args.command != "reinstall":
+    if args.names and args.command not in ("reinstall", *FILE_COMMANDS):
         _error(f"unexpected arguments: {' '.join(args.names)} (only `adopt` and `reinstall` take any)")
         return 2
     if args.command == "cloud":
@@ -110,7 +116,9 @@ def _parse(argv: list[str] | None) -> argparse.Namespace:
         nargs="*",
         help="adopt: files or directories under $HOME; reinstall: apps, tools or packages",
     )
-    p.add_argument("--module", help="adopt: module name under home/ (default: guessed from the path)")
+    p.add_argument("--module", help="adopt: module name (default: guessed from the path)")
+    p.add_argument("--upstream", action="store_true", help="adopt: into the shared home/ (maintainers)")
+    p.add_argument("--print", action="store_true", help="edit: print the file's path instead of opening it")
     p.add_argument("--config", type=Path, help="config file (default: config.yaml)")
     p.add_argument("--json", action="store_true", help="print one JSON document and nothing else")
     p.add_argument("--private", action="store_true", help="init: create your own private GitHub copy (gh)")
@@ -163,7 +171,8 @@ def _parse(argv: list[str] | None) -> argparse.Namespace:
         help="start from a preset in presets/ (or ~/.config/dotfiles/presets/, or a file); `none` clears it",
     )
     prof.add_argument("-y", "--yes", action="store_true", help="don't ask: use detected defaults")
-    return p.parse_args(argv)
+    # Options may come between the command and its arguments (`dots adopt --json PATH`), on every Python.
+    return p.parse_intermixed_args(argv)
 
 
 def _adopt(args: argparse.Namespace) -> int:
@@ -323,6 +332,79 @@ def _context(args: argparse.Namespace) -> Context:
 
 
 LINK_OS = {"linuxmint": "mint", "ubuntu": "ubuntu", "debian": "debian", "fedora": "fedora"}
+
+
+NEEDS = {"which": 1, "edit": 1, "release": 1, "search": 1, "add": 1, "remove": 1, "scan": 0}
+
+
+def _file_command(args: argparse.Namespace) -> int:
+    """which, edit, adopt, release, scan, search, add, remove (spec 0011)."""
+    wanted = NEEDS.get(args.command)
+    if (wanted is not None and len(args.names) != wanted) or (args.command == "adopt" and not args.names):
+        _error(
+            f"usage: dots {args.command} "
+            + ("PATH..." if args.command == "adopt" else "NAME" if wanted else "")
+        )
+        return 2
+    try:
+        ctx = _context(args)
+        name = args.names[0] if args.names else ""
+        handlers = {
+            "which": lambda: files.which(ctx, name),
+            "edit": lambda: files.edit(ctx, name),
+            "adopt": lambda: files.adopt(ctx, args.names, module=args.module),
+            "release": lambda: files.release(ctx, name),
+            "scan": lambda: files.scan(ctx),
+            "search": lambda: software.search(ctx, name),
+            "add": lambda: software.add(ctx, name),
+            "remove": lambda: software.remove(ctx, name),
+        }
+        result = handlers[args.command]()
+    except (files.FilesError, software.SoftwareError, ConfigError) as exc:
+        _error(str(exc))
+        return 1
+    if args.json:
+        print(json.dumps(result, indent=2))
+        return 0
+    _print_file_result(args.command, result)
+    editor = os.environ.get("VISUAL") or os.environ.get("EDITOR")
+    if args.command == "edit" and not args.print and editor and sys.stdout.isatty():
+        return subprocess.call([*shlex.split(editor), str(REPO / result["source"])])
+    if args.command in ("adopt", "release", "add", "remove", "edit"):
+        print("next: `dots plan` to preview, `dots apply`, then `dots save`")
+    return 0
+
+
+def _print_file_result(command: str, result: dict) -> None:
+    if command == "which":
+        where = (
+            f"{result['source']} ({result['layer']}, module {result['module']})"
+            if result["module"]
+            else "not managed"
+        )
+        print(f"{result['path']}: {where}")
+    elif command == "edit":
+        print(("copied into your layer: " if result["copied"] else "") + result["source"])
+    elif command == "adopt":
+        print(f"adopted into user/modules/{result['module']}/: " + ", ".join(result["adopted"]))
+    elif command == "release":
+        print(f"released {result['released']} (a real file again)")
+    elif command == "scan":
+        for c in result["candidates"]:
+            print(f"  {c['path']}" + ("  (may hold secrets: check before adopting)" if c["risky"] else ""))
+        print(
+            f"{len(result['candidates'])} unmanaged; adopt with `dots adopt PATH`"
+            if result["candidates"]
+            else "Nothing to adopt."
+        )
+    elif command == "search":
+        for source in ("catalogue", "packages", "flatpak", "mise"):
+            items = result.get(source) or []
+            if items:
+                names = [i["name"] if isinstance(i, dict) else i for i in items]
+                print(f"{source}: {', '.join(names)}")
+    else:
+        print(f"{result['name']}: {result['how']}")
 
 
 def _repo_command(args: argparse.Namespace) -> int:

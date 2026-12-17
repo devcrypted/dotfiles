@@ -20,7 +20,10 @@ def test_no_words_means_no_hits(tmp_path):
 
 
 def test_hooks_task_installs_until_hook_present(make_ctx, monkeypatch):
+    from dotkit.tasks import hooks
+
     monkeypatch.setattr("shutil.which", lambda name: None)
+    monkeypatch.setattr(hooks, "_uv", lambda: ["uv"])  # uv from mise; pre-commit not yet installed
     ctx = make_ctx(Config())
     (ctx.repo / ".git" / "hooks").mkdir(parents=True)
     assert Hooks().enabled(ctx)
@@ -28,7 +31,7 @@ def test_hooks_task_installs_until_hook_present(make_ctx, monkeypatch):
         "install pre-commit",
         "install the repo's commit checks",
     ]
-    write(ctx.home / ".local/bin/pre-commit")  # what pipx installs
+    write(ctx.home / ".local/bin/pre-commit")  # what uv tool install puts there
     write(ctx.repo / ".git/hooks/pre-commit", f"#!/bin/sh\n# {MARKER}\n")
     # A clone from before commit-msg and pre-push existed: still pending.
     assert [c.summary.split(" (")[0] for c in Hooks().plan(ctx)] == ["install the repo's commit checks"]
@@ -87,3 +90,21 @@ def test_the_commit_hook_reads_blocked_words_from_the_machine_dir(tmp_path, monk
     msg = tmp_path / "msg"
     msg.write_text("work on acme-secret-project\n")
     assert hooks.main([str(msg)]) == 1
+
+
+def test_pre_commit_comes_from_uv_not_pipx_and_after_mise(make_ctx, monkeypatch):
+    from dotkit.tasks import TASKS, hooks
+
+    calls = []
+    monkeypatch.setattr("shutil.which", lambda name: None)
+    monkeypatch.setattr(hooks, "_uv", lambda: ["uv"])
+    monkeypatch.setattr(hooks, "run", lambda argv, **kw: calls.append(list(argv)))
+    ctx = make_ctx(Config())
+    (ctx.repo / ".git" / "hooks").mkdir(parents=True)
+    assert "pipx" not in Hooks().packages(ctx)
+    install = Hooks().plan(ctx)[0]
+    assert install.summary == "install pre-commit (uv tool install)"
+    install.apply()
+    assert calls == [["uv", "tool", "install", "pre-commit"]]
+    names = [t.name for t in TASKS]
+    assert names.index("hooks") > names.index("mise")  # uv comes from mise

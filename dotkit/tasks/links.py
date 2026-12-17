@@ -38,7 +38,10 @@ def desired_links(ctx: Context) -> dict[Path, Path]:
     """Map of target path in $HOME -> source file in the repo, for enabled modules."""
     links: dict[Path, Path] = {}
     owner: dict[Path, str] = {}
-    for module in ctx.config.enabled_modules:
+    user_modules = ctx.repo / "user" / "modules"
+    mine = sorted(p.name for p in user_modules.iterdir() if p.is_dir()) if user_modules.is_dir() else []
+    # Every module folder in user/modules/ is the user's own and always linked (spec 0011).
+    for module in dict.fromkeys([*ctx.config.enabled_modules, *mine]):
         for target, source in sorted(_module_files(ctx, module).items()):
             if target in links:
                 raise ConfigError(

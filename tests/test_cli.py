@@ -197,3 +197,22 @@ def test_repo_errors_exit_1_with_the_reason(monkeypatch, tmp_path, capsys):
     monkeypatch.setattr(cli, "REPO", _git_repo(tmp_path / "r"))
     assert cli.main(["save", "--push", "-m", "x"]) == 1
     assert "dots init --private" in capsys.readouterr().err
+
+
+def test_file_and_software_commands_answer_in_json(make_ctx, monkeypatch, capsys):
+    import json
+
+    from conftest import write
+
+    from dotkit import files
+
+    ctx = make_ctx()
+    monkeypatch.setattr(cli, "_context", lambda args: ctx)
+    monkeypatch.setattr(files, "check", lambda repo, paths=None: {"ok": True, "findings": ""})
+    vimrc = write(ctx.home / ".vimrc", "set number\n")
+    assert cli.main(["adopt", "--json", str(vimrc)]) == 0
+    assert json.loads(capsys.readouterr().out)["module"] == "vim"  # ~/.vimrc -> vim
+    assert cli.main(["which", "--json", str(vimrc)]) == 0
+    assert json.loads(capsys.readouterr().out)["layer"] == "user"
+    assert cli.main(["edit", "--json", str(ctx.home / ".nope")]) == 1  # not managed
+    assert "dots adopt" in capsys.readouterr().err

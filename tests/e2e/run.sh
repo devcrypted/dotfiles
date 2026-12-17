@@ -126,9 +126,11 @@ pass "builtin prompt in every shell"
 
 # Lifecycle of a new tool's config: adopt it, then a rerun finds nothing to do.
 mkdir -p ~/.config/htop && echo "hide_threads=1" >~/.config/htop/htoprc
+./install.sh --config "$cfg" adopt ~/.config/htop # into the user's layer, after the secret checks
+[[ -L ~/.config/htop/htoprc && -f user/modules/htop/.config/htop/htoprc ]] || fail "adopt did not move and link"
+./install.sh --config "$cfg" release ~/.config/htop/htoprc
+[[ ! -L ~/.config/htop/htoprc && "$(cat ~/.config/htop/htoprc)" == hide_threads=1 ]] || fail "release"
 ./install.sh --config "$cfg" adopt ~/.config/htop
-[[ -L ~/.config/htop/htoprc && -f home/htop/.config/htop/htoprc ]] || fail "adopt did not move and link"
-grep -q 'modules: \[git, nvim, starship, htop\]' "$cfg" || fail "adopt did not enable the module"
 install
 expect '^No changes\. This machine matches the configuration\.$'
 pass "adopt brings a new config under management"

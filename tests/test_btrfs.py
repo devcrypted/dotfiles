@@ -120,11 +120,14 @@ def test_a_move_stops_running_services_copies_mounts_and_restarts(env):
     stops = [c for c in flat if c.startswith("systemctl stop")]
     assert stops == ["systemctl stop docker.socket docker.service"]  # containerd wasn't running
     assert any("btrfs subvolume create" in c and c.endswith("-var-lib-docker") for c in flat)
-    assert any(c.startswith("cp -a --reflink=always") for c in flat)
+    # auto: files marked no-copy-on-write (journald's) cannot be cloned, so they are copied
+    assert any(c.startswith("cp -a --reflink=auto") for c in flat)
     name = btrfs.subvolume_name(str(docker))
     assert rec.ran("mount", "-o", f"defaults,compress=zstd,subvol=/{name}", "UUID=abc", str(docker))
     assert flat[-1] == "systemctl start docker.service docker.socket"
     assert fstab.read_text().count(f"subvol=/{name} ") == 1
+    reload = rec.calls.index(["systemctl", "daemon-reload"])  # systemd rereads fstab
+    assert reload > next(i for i, c in enumerate(rec.calls) if c[:2] == ["tee", "-a"])
     assert rec.ran("rm", "-rf", f"{docker}.dotkit-old")
 
 

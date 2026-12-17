@@ -28,6 +28,9 @@ def test_shipped_defaults(tmp_path):
     assert "/var/lib/docker" in config.snapshots.exclude
     assert "docker.service" in config.snapshots.exclude["/var/lib/containerd"].stop
     assert config.btrfs.balance is True
+    # A restarted journald writes to RAM until the flush service moves it back to disk.
+    restart = config.snapshots.exclude["/var/log"].restart
+    assert restart.index("systemd-journal-flush.service") > restart.index("systemd-journald.service")
 
 
 def test_a_machine_can_turn_each_part_off(tmp_path):

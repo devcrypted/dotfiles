@@ -54,3 +54,9 @@ def write(path: Path, text: str = "x\n") -> Path:
 def apply(changes) -> None:
     for change in changes:
         change.apply()
+
+
+@pytest.fixture(autouse=True)
+def _own_machine_dir(tmp_path_factory, monkeypatch):
+    """Every test gets its own machine dir (spec 0011), so none can touch ~/.config/dotfiles."""
+    monkeypatch.setenv("DOTFILES_MACHINE_DIR", str(tmp_path_factory.mktemp("machine")))

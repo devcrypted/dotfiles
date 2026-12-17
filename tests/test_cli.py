@@ -103,6 +103,7 @@ def test_cloud_links_the_local_overlay_once(tmp_path, monkeypatch):
 
 def test_cloud_keeps_an_existing_local_overlay(tmp_path, monkeypatch):
     monkeypatch.setattr(cli, "REPO", tmp_path)
+    monkeypatch.setenv("DOTFILES_MACHINE_DIR", str(tmp_path))
     (tmp_path / "config.local.yaml").write_text("upgrade: true")
     with pytest.raises(ConfigError, match="already exists"):
         cli._use_cloud_overlay(tmp_path / "config.yaml")

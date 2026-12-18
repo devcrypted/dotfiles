@@ -13,7 +13,8 @@ run changes nothing.
 1. **Public repo: no personal data, no secrets.** Never write a name, email, phone,
    hostname, public IP, account/tenant ID, token, key or password into any tracked file,
    commit message or test. Personal values are asked by the installer and live only in
-   gitignored `profile.yaml` / `config.local.yaml` (Windows: `%ProgramData%\dotfiles\`).
+   `~/.config/dotfiles/` (`profile.yaml`, `config.local.yaml`; Windows: `%ProgramData%\dotfiles\`),
+   never in the repo.
    Use `example.com` and `Ada Lovelace` style placeholders in tests and docs. Don't read
    or print `profile.yaml` or `config.local.yaml`. Never bypass the commit checks
    (`--no-verify`); fix the finding or allowlist a real false positive in `.gitleaks.toml`.
@@ -37,11 +38,12 @@ run changes nothing.
 | Path | What |
 | --- | --- |
 | `config.yaml` | All data: packages, tools, personas, apps, aliases, settings. Every key is commented there. |
-| `profile.yaml`, `config.local.yaml` | Gitignored, per machine: onboarding answers and git identity; overrides merged last. |
+| `~/.config/dotfiles/` | Per machine, never in git: `profile.yaml` (onboarding answers, git identity) and `config.local.yaml` (overrides, merged last). |
+| `user/` | The user's own layer in their fork (spec 0011): `config.yaml`, `modules/<module>/`, `presets/`. Upstream never ships a file there (CI checks). |
 | `cloud.yaml` | Overrides for Claude Code cloud VMs (`./install.sh cloud`; see `CLOUD.md`). |
 | `dotkit/config.py` | Typed schema, validation, `resolve()` (applies profile and personas). |
 | `dotkit/onboard.py` | First-run questions; writes `profile.yaml`. |
-| `dotkit/cli.py` | Commands: `apply`, `plan`, `status`, `upgrade`, `reinstall`, `setup`, `cloud`, `adopt`. |
+| `dotkit/cli.py` | The `dotsmith` command (alias `dots`; `install.sh` runs the same): every command in [USAGE.md](USAGE.md#the-dots-command). `output.py` (plan/apply output), `repo.py` (init/update/check/save/doctor), `files.py` (which/edit/adopt/release/scan), `software.py` (search/add/remove), `completion.py`. |
 | `dotkit/tasks/` | One file per task; run order in `tasks/__init__.py`. `plan()` must not change anything. |
 | `presets/<name>.yaml` | Shareable base profiles layered between `config.yaml` and `profile.yaml`; no personal data (a test enforces it). `windows/presets.json` and `web/public/catalog.json` are generated from them. `dotkit/presets.py` is the loader. |
 | `home/<module>/` | Config files symlinked into `$HOME`. |
@@ -74,7 +76,7 @@ goes), `CLOUD.md`.
 ## Checks (all must pass before a commit)
 
 ```bash
-python3 -m pytest -q                   # needs pytest + PyYAML
+uv run --with pytest --with pyyaml --with argcomplete python -m pytest -q   # or python3 -m pytest -q
 ruff check . && ruff format --check .
 pre-commit run --all-files             # everything CI runs, incl. secrets/PII scans and,
                                        # with pwsh installed, PSScriptAnalyzer and Pester

@@ -8,8 +8,8 @@
 // /linux and /windows pick a script explicitly. Anything else is looked up in public/,
 // then sent to the GitHub repo. Deploy: cd web && wrangler deploy (see web/README.md).
 
-const REPO = "https://github.com/devcrypted/dotfiles";
-const RAW = "https://raw.githubusercontent.com/devcrypted/dotfiles/main";
+const REPO = "https://github.com/devcrypted/dotsmith";
+const RAW = "https://raw.githubusercontent.com/devcrypted/dotsmith/main";
 const SCRIPTS = {
   linux: "/install.sh",
   windows: "/windows/install.ps1",

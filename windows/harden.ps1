@@ -84,7 +84,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$RawBase = 'https://raw.githubusercontent.com/devcrypted/dotfiles/main/windows'
+$RawBase = 'https://raw.githubusercontent.com/devcrypted/dotsmith/main/windows'
 $StateDir = [IO.Path]::Combine("$env:ProgramData", 'dotfiles')  # Combine: tests run on Linux, without ProgramData
 $script:Undo = New-Object System.Collections.Generic.List[object]
 $script:Changes = 0

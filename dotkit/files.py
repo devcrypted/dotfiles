@@ -52,6 +52,12 @@ SCAN_SKIP = {
     ".Xauthority",
     ".ICEauthority",
     ".xsession-errors",
+    # Managed another way: shells (managed block), git (machine-local identity), distro defaults.
+    ".bashrc",
+    ".zshrc",
+    ".gitconfig",
+    ".profile",
+    ".bash_logout",
 }
 SCAN_SKIP_CONFIG = {
     "google-chrome",
@@ -70,8 +76,13 @@ SCAN_SKIP_CONFIG = {
     "autostart",
     "systemd",
 }
+# Generated caches, logs and backups: never settings worth keeping.
+SCAN_NOISE = re.compile(
+    r"^\.(zcompdump.*|xsession-errors.*|vscode.*)$|(\.(old|bak|backup|zwc|swp|tmp|log)|~)$"
+)
 RISKY = re.compile(
-    r"(?i)(^|/)(\.env(\..*)?|\.netrc|\.pgpass|.*credential.*|.*token.*|.*secret.*|.*\.pem|.*\.key)$"
+    r"(?i)(^|/)(\.env(\..*)?|\.netrc|\.pgpass|\.npmrc|\.pypirc|\.doppler|.*credential.*|.*token.*|.*secret.*"
+    r"|.*auth.*|.*\.pem|.*\.key)$"
 )
 SCAN_MAX_BYTES = 1_000_000  # bigger folders are app data, not settings
 
@@ -218,10 +229,16 @@ def _unmanaged(path: Path) -> bool:
 def scan(ctx: Context) -> dict[str, Any]:
     """Dotfiles in $HOME that nothing manages yet and look like settings worth keeping."""
     candidates = []
-    entries = [p for p in ctx.home.iterdir() if p.name.startswith(".") and p.name not in SCAN_SKIP]
+    entries = [
+        p
+        for p in ctx.home.iterdir()
+        if p.name.startswith(".") and p.name not in SCAN_SKIP and not SCAN_NOISE.search(p.name)
+    ]
     config = ctx.home / ".config"
     if config.is_dir():
-        entries += [p for p in config.iterdir() if p.name not in SCAN_SKIP_CONFIG]
+        entries += [
+            p for p in config.iterdir() if p.name not in SCAN_SKIP_CONFIG and not SCAN_NOISE.search(p.name)
+        ]
     for path in sorted(entries):
         if path == config or not _unmanaged(path) or not _small(path):
             continue

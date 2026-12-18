@@ -15,7 +15,7 @@ from pathlib import Path
 
 import yaml
 
-from . import catalog, files, onboard, presets, reinstall, repo, rules, software, system
+from . import catalog, completion, files, onboard, presets, reinstall, repo, rules, software, system
 from .adopt import AdoptError, adopt
 from .config import Config, ConfigError, Profile, apply_rules, gaps, load, resolve
 from .hardware import link_query
@@ -30,7 +30,7 @@ REPO = Path(__file__).resolve().parent.parent
 COMMANDS = (
     *("apply", "plan", "status", "upgrade", "reinstall", "setup", "cloud", "adopt", "catalog", "hardware"),
     *("init", "update", "check", "save", "doctor"),
-    *("which", "edit", "release", "scan", "search", "add", "remove"),
+    *("which", "edit", "release", "scan", "search", "add", "remove", "completion"),
 )
 FILE_COMMANDS = ("adopt", "which", "edit", "release", "scan", "search", "add", "remove")
 REPO_COMMANDS = ("init", "update", "check", "save", "doctor")
@@ -48,6 +48,13 @@ def main(argv: list[str] | None = None) -> int:
         return _adopt(args)  # maintainers: into home/ and config.yaml
     if args.command in FILE_COMMANDS:
         return _file_command(args)
+    if args.command == "completion":
+        try:
+            print(completion.script(args.names[0] if args.names else ""), end="")
+        except ValueError as exc:
+            _error(f"{exc}: dotsmith completion bash|zsh|fish")
+            return 2
+        return 0
     if args.command == "hardware":
         return _hardware(args)
     if args.command in REPO_COMMANDS:
@@ -171,6 +178,10 @@ def _parse(argv: list[str] | None) -> argparse.Namespace:
         help="start from a preset in presets/ (or ~/.config/dotfiles/presets/, or a file); `none` clears it",
     )
     prof.add_argument("-y", "--yes", action="store_true", help="don't ask: use detected defaults")
+    if "_ARGCOMPLETE" in os.environ:  # a shell asking for completions (argcomplete); exits
+        import argcomplete
+
+        argcomplete.autocomplete(p)
     # Options may come between the command and its arguments (`dots adopt --json PATH`), on every Python.
     return p.parse_intermixed_args(argv)
 

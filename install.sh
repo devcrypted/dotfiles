@@ -8,7 +8,7 @@
 # All real work lives in dotkit/ (Python); see README.md and USAGE.md.
 set -euo pipefail
 
-REPO_URL="${DOTFILES_REPO:-https://github.com/devcrypted/dotfiles.git}"
+REPO_URL="${DOTFILES_REPO:-https://github.com/devcrypted/dotsmith.git}"
 CLONE_DIR="${DOTFILES_DIR:-$HOME/.dotfiles}"
 OLD_CLONE_DIR="$HOME/dotfiles" # before spec 0011
 

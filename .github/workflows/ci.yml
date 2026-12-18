@@ -22,7 +22,7 @@ jobs:
         uses: pre-commit/action@2c7b3805fd2a0fd8c1884dcaebf91fc102a13ecd # v3.0.1
         with: {extra_args: --all-files}
       - name: Upstream ships nothing under user/ (spec 0011; forks keep their own files there)
-        if: github.repository == 'devcrypted/dotfiles'
+        if: github.repository == 'devcrypted/dotsmith'
         run: test -z "$(git ls-files user/)" || { git ls-files user/; echo "user/ belongs to forks"; exit 1; }
       - name: Secrets and PII in the full history (same gitleaks as the hooks)
         run: pre-commit run --hook-stage manual gitleaks-history

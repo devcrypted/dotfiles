@@ -144,7 +144,7 @@ repos:
       - id: pytest
         name: unit tests
         language: python
-        additional_dependencies: [pytest, pyyaml]
+        additional_dependencies: [pytest, pyyaml, argcomplete]
         entry: python -m pytest -q
         pass_filenames: false
         files: ^(dotkit/|tests/|home/|config\.yaml|cloud\.yaml|FEATURES\.md)

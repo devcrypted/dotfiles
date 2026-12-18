@@ -1,6 +1,6 @@
 # 0011: The `dots` command and a ~/.dotfiles that is yours
 
-Status: approved
+Status: done
 
 ## Why
 
@@ -14,7 +14,12 @@ so our updates and their changes never collide.
 
 - The user's dotfiles folder is `user/modules/` (not `user/home/`): a `/home/<name>` path is what
   the PII scanner guards against, and it can't exempt one folder without hiding real paths. (Build.)
-- The command is `dots` (Graphviz owns `dot`). (Asked; chosen.)
+- The package and command are `dotsmith` (the PyPI name `dots` is taken), and every machine gets
+  a `dots` alias with tab completion, on Linux and Windows. (Asked; chosen.) The Python module
+  stays `dotkit` inside the package.
+- Windows: `dots` is a PowerShell front end; the full command runs on Linux and WSL. (Asked; chosen.)
+- The project moves to a repo named `dotsmith`; its address is data (`upstream:`, install.sh, the
+  website Worker). (Owner.)
 - The repo lives in `~/.dotfiles`. The user's own GitHub copy is **private**, with ours as the
   `upstream` remote; a public fork can't be made private. (Asked; chosen.)
 - The installer installs `dots`, and asks whether to set up the private copy and the AI skill
@@ -65,19 +70,29 @@ anything that changes the system, exit 0 on success, 1 on error, 2 when confirma
   skippable) and which detected AI tools get the skill. `./install.sh` keeps working as
   `dots apply`.
 
+**The `dots` alias and completion.** `aliases: {dots: dotsmith}` in config.yaml, so it's
+switchable like any alias. On every `apply`, the `shellenv` task writes completion for `dotsmith`
+and `dots` into `~/.config/dotfiles/` for bash, zsh and fish (argcomplete 3.9.1 generates it once,
+so shells start no slower), and the shells load it. On Windows, `install.ps1` adds a `dots`
+function to the PowerShell profile, with tab completion for its commands: `plan`, `apply`,
+`upgrade` and `status` run install.ps1 (winget, WSL); anything else says it runs inside WSL
+(`wsl dots …`). `aliases: {dots: null}` (Linux) or `-NoDotsAlias` (Windows) leaves it out.
+
 ## Acceptance
 
-- [ ] Every command above with `--json`, `-y` and the exit codes; `plan`-style dry run before system changes.
-- [ ] Plan and apply output: every change carries an action; symbols, colours, indentation and the summary line match the rules above; `NO_COLOR` and non-terminals get no colour (snapshot tests).
-- [ ] A user override in `user/modules` wins over `home/`; removing it falls back; tests cover links both ways.
-- [ ] `adopt` → `release` round-trips a file byte-for-byte; both refuse secrets/PII with the reason.
-- [ ] `update` on a private copy with `user/` changes merges upstream cleanly (test with two local repos); an edit outside `user/` is detected, not lost.
-- [ ] Moving `~/dotfiles` to `~/.dotfiles` relinks everything; a second run changes nothing.
-- [ ] Upstream CI fails if any file under `user/` is tracked upstream.
+- [x] Every command above with `--json`, `-y` and the exit codes; `plan`-style dry run before system changes.
+- [x] Plan and apply output: every change carries an action; symbols, colours, indentation and the summary line match the rules above; `NO_COLOR` and non-terminals get no colour (snapshot tests).
+- [x] A user override in `user/modules` wins over `home/`; removing it falls back; tests cover links both ways.
+- [x] `adopt` → `release` round-trips a file byte-for-byte; both refuse secrets/PII with the reason.
+- [x] `update` on a private copy with `user/` changes merges upstream cleanly (test with two local repos); an edit outside `user/` is detected, not lost.
+- [x] Moving `~/dotfiles` to `~/.dotfiles` relinks everything; a second run changes nothing.
+- [x] Upstream CI fails if any file under `user/` is tracked upstream.
+- [x] `dotsmith` is the package and command; `dots` is an alias in bash, zsh and fish, and both complete (completion files tested per shell).
+- [x] Windows: the profile gets one managed `dots` block (idempotent; Pester), with completion; unknown commands point to WSL.
 
 ## Out of scope
 
-Rust, Windows `dots` (Windows keeps `install.ps1`), opening PRs upstream from `dots`, template
+Rust, a native Windows CLI (Windows gets the `dots` front end), opening PRs upstream from `dots`, template
 split of owner-specific files (later spec).
 
 ## Docs to update

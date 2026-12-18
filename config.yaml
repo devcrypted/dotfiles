@@ -330,6 +330,7 @@ harden:
 
 # Aliases become `alias` in bash/zsh and `abbr` in fish (personas add their own).
 aliases:
+  dots: dotsmith # the dotfiles command (spec 0011); completes like dotsmith
   g: git
   v: nvim
   vim: nvim
@@ -392,7 +393,7 @@ nvidia:
   hybrid_packages: [switcheroo-control] # laptops with two GPUs: run apps on the NVIDIA GPU on request
   container_toolkit: true # GPU access from Docker containers (when Docker is installed)
   cuda: true # CUDA toolkit from NVIDIA's repo (on WSL too)
-upstream: https://github.com/devcrypted/dotfiles.git # what `dots update` merges from (a fork names its own)
+upstream: https://github.com/devcrypted/dotsmith.git # what `dots update` merges from (a fork names its own)
 dots_command: true # the `dots` command, installed from this repo with uv (`dots --help`)
 site: https://dot.kamal.sh # the configurator website (web/); `./install.sh hardware` links to it
 

@@ -16,6 +16,36 @@ Set-Alias v nvim
 Set-Alias vim nvim
 function projects { Set-Location (Join-Path $HOME 'projects') }
 
+# `dots` (spec 0011): the dotfiles command. On Windows the machine is set up by install.ps1
+# (winget, WSL, hardening); the full dotsmith command runs inside WSL.
+# `install.ps1 -NoDotsAlias` sets DOTFILES_DOTS_ALIAS=0 to leave it out.
+function dots {
+    param([Parameter(Position = 0)][string]$Command = 'apply', [Parameter(ValueFromRemainingArguments)]$Rest)
+    $installer = Join-Path $env:USERPROFILE 'dotfiles\windows\install.ps1'
+    if ($Command -in 'apply', 'plan', 'status', 'setup', 'upgrade' -and -not (Test-Path $installer)) {
+        Write-Warning "dots: $installer not found; run the installer once (see dot.kamal.sh)"
+        return
+    }
+    $rest = @($Rest | Where-Object { $null -ne $_ })
+    switch ($Command) {
+        'apply' { & $installer @rest }
+        { $_ -in 'plan', 'status' } { & $installer -ListPackages @rest }
+        'setup' { & $installer -Setup @rest }
+        'upgrade' {
+            winget upgrade --all --accept-package-agreements --accept-source-agreements
+            & $installer @rest
+        }
+        default { Write-Host "dots $Command runs inside WSL: wsl dots $Command $($rest -join ' ')".TrimEnd() }
+    }
+}
+Register-ArgumentCompleter -CommandName dots -ParameterName Command -ScriptBlock {
+    param($commandName, $parameterName, $wordToComplete)
+    $null = $commandName, $parameterName  # PowerShell passes them by position; only the word is used
+    'apply', 'plan', 'status', 'setup', 'upgrade' | Where-Object { $_ -like "$wordToComplete*" } |
+        ForEach-Object { [System.Management.Automation.CompletionResult]::new($_, $_, 'ParameterValue', $_) }
+}
+if ($env:DOTFILES_DOTS_ALIAS -eq '0') { Remove-Item Function:dots }
+
 # --- Modern replacements, when installed -------------------------------------------
 if (Test-Command eza) {
     Remove-Item Alias:ls -Force -ErrorAction SilentlyContinue

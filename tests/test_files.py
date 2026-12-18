@@ -94,11 +94,27 @@ def test_scan_lists_unmanaged_dotfiles_worth_adopting_and_flags_risky_ones(ctx):
     write(ctx.home / ".config/htop/htoprc", "x\n")
     write(ctx.home / ".env", "TOKEN=x\n")
     write(ctx.home / ".cache/big/file", "x\n")  # caches are never suggested
+    for noise in (
+        ".zcompdump",
+        ".zcompdump-host-5.9.zwc",
+        ".xsession-errors.old",
+        ".vscode-shared/x",
+        ".bashrc.bak",
+        ".config/monitors.xml~",
+        ".claude.json.backup",  # editor and app backups
+        ".bashrc",
+        ".zshrc",
+        ".gitconfig",
+        ".profile",  # the installer manages these another way
+    ):
+        write(ctx.home / noise, "x\n")  # generated caches, logs and backups are never suggested
     write(ctx.repo / "home/git/.config/git/config", "upstream\n")
     _link_all(ctx)  # managed: not suggested
     found = {c["path"]: c for c in files.scan(ctx)["candidates"]}
-    assert set(found) == {"~/.vimrc", "~/.config/htop", "~/.env"}
-    assert found["~/.env"]["risky"] is True and found["~/.vimrc"]["risky"] is False
+    write(ctx.home / ".doppler/.doppler.yaml", "token: x\n")
+    found = {c["path"]: c for c in files.scan(ctx)["candidates"]}
+    assert set(found) == {"~/.vimrc", "~/.config/htop", "~/.env", "~/.doppler"}
+    assert found["~/.env"]["risky"] and found["~/.doppler"]["risky"] and not found["~/.vimrc"]["risky"]
 
 
 @pytest.mark.parametrize(

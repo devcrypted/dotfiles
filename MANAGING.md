@@ -4,6 +4,12 @@ The rule: **anything you want on every machine goes into this repo**. Either as 
 line in `config.yaml` (what to install) or as a file under `home/` (how it's
 configured). Then commit. A new machine is just `git clone` + `./install.sh`.
 
+## Your own layer
+
+Keep your changes in `user/` and use `dots` ([USAGE.md](USAGE.md#the-dots-command)): it is how a
+fork stays mergeable with this project. Maintainers change the shared files directly;
+`dots adopt --upstream PATH` brings a file into the shared `home/`.
+
 ## Where each change goes
 
 | I want to… | Change | Notes |
@@ -57,7 +63,7 @@ After any change: `./install.sh plan` to preview, `./install.sh` to apply, then 
 ## A new machine
 
 ```bash
-git clone https://github.com/devcrypted/dotfiles.git ~/dotfiles
+git clone https://github.com/devcrypted/dotsmith.git ~/.dotfiles
 cd ~/dotfiles && ./install.sh plan && ./install.sh
 ```
 

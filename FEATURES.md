@@ -37,7 +37,7 @@ They run again when their config section changes or with `--rerun <task>`.
 The first `./install.sh` (or `plan`) on a machine detects its hardware (RAM, CPUs,
 NVIDIA GPU, desktop session) and asks up to seven questions, then your git name and
 email (defaults: what git already uses on the machine). The answers go into
-`profile.yaml` (gitignored), so they're asked only once, and nothing personal is ever
+`~/.config/dotfiles/profile.yaml` (never in git), so they're asked only once, and nothing personal is ever
 in the public `config.yaml`:
 
 | Question | Default | Effect |

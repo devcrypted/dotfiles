@@ -4,11 +4,11 @@ Everything beyond the quick start in the [README](README.md).
 
 ## Linux / WSL
 
-`curl -fsSL https://dot.kamal.sh | bash` clones the repo to `~/dotfiles` and applies it.
+`curl -fsSL https://dot.kamal.sh | bash` clones the repo to `~/.dotfiles` and applies it.
 To preview first, or to pass flags, clone yourself or pass them through:
 
 ```bash
-git clone https://github.com/devcrypted/dotfiles.git ~/dotfiles && cd ~/dotfiles
+git clone https://github.com/devcrypted/dotsmith.git ~/.dotfiles && cd ~/.dotfiles
 ./install.sh plan                                   # preview, then ./install.sh
 curl -fsSL https://dot.kamal.sh | bash -s -- plan   # same, straight from the URL
 ./install.sh hardware                               # what this machine is, and a pre-filled website link
@@ -17,7 +17,7 @@ curl -fsSL https://dot.kamal.sh | bash -s -- plan   # same, straight from the UR
 The first run checks the hardware and asks a few questions: desktop or server, which
 personas (toolsets such as `node` or `k8s`), NVIDIA driver and CUDA (only if there's an
 NVIDIA GPU), Docker, heavy apps, on Linux Mint how hard to debloat and harden it, and
-your git name and email. The answers are saved in `profile.yaml` (gitignored) and pick
+your git name and email. The answers are saved in `~/.config/dotfiles/profile.yaml` and pick
 what this machine gets: a server gets CLI tools only. For an unattended install, answer
 with flags:
 
@@ -87,6 +87,33 @@ needs root, and a run with nothing to change never asks.
 | `./install.sh cloud` | Set up a Claude Code cloud VM ([CLOUD.md](CLOUD.md)) |
 | `./install.sh adopt ~/.config/<tool>` | Move a tool's config into the repo and link it back |
 | `./install.sh -v` | Print each command and its output |
+
+## The dots command
+
+The installer installs **`dotsmith`** (with `uv tool install`, from your `~/.dotfiles`) and a
+**`dots`** alias, both with tab completion in bash, zsh and fish. Every command takes `--json`
+(for scripts and AI assistants) and `-y`; exit codes are 0 ok, 1 error, 2 needs confirmation.
+Plan and apply print Terraform-style changes: `+` add, `~` change, `-` remove.
+
+| | |
+| --- | --- |
+| Machine | `dots plan`, `dots apply`, `dots upgrade`, `dots status`, `dots hardware`, `dots doctor` |
+| Software | `dots search <term>`, `dots add <name>`, `dots remove <name>` |
+| Your files | `dots which <path>`, `dots edit <path>`, `dots adopt <path>`, `dots release <path>`, `dots scan` |
+| Your repo | `dots init [--private]`, `dots update`, `dots check`, `dots save [-m MSG] [--push]` |
+
+**Your layer.** You change only `user/`: `user/config.yaml` (your settings for all your
+machines), `user/modules/<module>/` (your dotfiles; a file there replaces the shared one at the
+same path) and `user/presets/`. Upstream never ships anything in `user/`, so `dots update` merges
+its fixes without conflicts. `dots edit ~/.config/ghostty/config.ghostty` copies a shared file into
+your layer before you change it. `dots save` checks `user/` for secrets and personal data, then
+commits it. `dots init --private` puts your `~/.dotfiles` in your own private GitHub repo (a fork
+of a public repo can't be private) with this project as `upstream`. This machine's own answers stay
+in `~/.config/dotfiles/` and never go to git.
+
+**Windows.** `dots` in PowerShell runs `install.ps1`: `plan`/`status` (preview), `apply`, `upgrade`,
+`setup`; everything else runs inside WSL (`wsl dots …`). `install.ps1 -NoDotsAlias` leaves it out.
+On Linux, `aliases: {dots: null}` does the same.
 
 ## Making it yours
 

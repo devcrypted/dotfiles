@@ -328,6 +328,11 @@ def choose_preset(tty: TextIO, options: dict[str, str], current: str) -> str:
     return picked
 
 
+def confirm(tty: TextIO, question: str) -> bool:
+    """A yes/no question, no by default."""
+    return _Asker(tty).yes(question, False)
+
+
 def confirm_changes(tty: TextIO) -> bool:
     """After a preset: offer the full questions with its answers as defaults."""
     return _Asker(tty).yes(

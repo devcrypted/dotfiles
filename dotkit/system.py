@@ -158,7 +158,7 @@ def fetch(url: str, timeout: int = 60) -> bytes:
     """Download ``url`` with a progress bar for big files. Some CDNs reject urllib's
     default User-Agent, so send our own."""
     request = urllib.request.Request(
-        url, headers={"User-Agent": "dotkit (+https://github.com/devcrypted/dotfiles)"}
+        url, headers={"User-Agent": "dotsmith (+https://github.com/devcrypted/dotsmith)"}
     )
     name = urllib.parse.unquote(url.rstrip("/").rsplit("/", 1)[-1]) or url
     with urllib.request.urlopen(request, timeout=timeout) as resp, Progress() as bar:

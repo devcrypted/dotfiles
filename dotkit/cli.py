@@ -4,7 +4,10 @@
 from __future__ import annotations
 
 import argparse
+import json
 import os
+import shlex
+import subprocess
 import sys
 from dataclasses import fields, replace
 from datetime import datetime
@@ -12,16 +15,25 @@ from pathlib import Path
 
 import yaml
 
-from . import catalog, onboard, presets, reinstall, rules, system
+from . import catalog, completion, files, onboard, presets, reinstall, repo, rules, software, system
 from .adopt import AdoptError, adopt
 from .config import Config, ConfigError, Profile, apply_rules, gaps, load, resolve
 from .hardware import link_query
+from .output import Output
+from .paths import machine_dir
 from .pm import package_manager
 from .state import State, fingerprint
 from .system import CommandError, Facts, UnsupportedSystem, detect, sudo
-from .tasks import TASKS, Context, Task
+from .tasks import TASKS, Change, Context, Task
 
 REPO = Path(__file__).resolve().parent.parent
+COMMANDS = (
+    *("apply", "plan", "status", "upgrade", "reinstall", "setup", "cloud", "adopt", "catalog", "hardware"),
+    *("init", "update", "check", "save", "doctor"),
+    *("which", "edit", "release", "scan", "search", "add", "remove", "completion"),
+)
+FILE_COMMANDS = ("adopt", "which", "edit", "release", "scan", "search", "add", "remove")
+REPO_COMMANDS = ("init", "update", "check", "save", "doctor")
 # Commands that ask the profile questions when this machine hasn't answered them yet.
 _ONBOARDING = ("apply", "plan", "upgrade")
 
@@ -32,10 +44,21 @@ def main(argv: list[str] | None = None) -> int:
     if os.geteuid() == 0 and os.environ.get("SUDO_USER"):
         _error("run as your normal user, not with sudo; it asks for a password when needed")
         return 2
-    if args.command == "adopt":
-        return _adopt(args)
+    if args.command == "adopt" and args.upstream:
+        return _adopt(args)  # maintainers: into home/ and config.yaml
+    if args.command in FILE_COMMANDS:
+        return _file_command(args)
+    if args.command == "completion":
+        try:
+            print(completion.script(args.names[0] if args.names else ""), end="")
+        except ValueError as exc:
+            _error(f"{exc}: dotsmith completion bash|zsh|fish")
+            return 2
+        return 0
     if args.command == "hardware":
         return _hardware(args)
+    if args.command in REPO_COMMANDS:
+        return _repo_command(args)
     if args.command == "catalog":
         try:
             print(catalog.dump(REPO, args.names[0] if args.names else "web"), end="")
@@ -43,7 +66,7 @@ def main(argv: list[str] | None = None) -> int:
             _error(str(exc))
             return 2
         return 0
-    if args.names and args.command != "reinstall":
+    if args.names and args.command not in ("reinstall", *FILE_COMMANDS):
         _error(f"unexpected arguments: {' '.join(args.names)} (only `adopt` and `reinstall` take any)")
         return 2
     if args.command == "cloud":
@@ -87,32 +110,27 @@ def _parse(argv: list[str] | None) -> argparse.Namespace:
         "command",
         nargs="?",
         default="apply",
-        choices=(
-            "apply",
-            "plan",
-            "status",
-            "upgrade",
-            "reinstall",
-            "setup",
-            "cloud",
-            "adopt",
-            "catalog",
-            "hardware",
-        ),
-        help="apply changes (default), show planned changes, summarise each task, "
-        "apply and also upgrade everything installed (apt or dnf, mise tools, flatpaks, .debs and .rpms), "
-        "reinstall the named apps, tools or packages, "
-        "answer the machine profile questions again, set up a Claude Code cloud environment "
-        "(applies cloud.yaml), adopt existing config files into the repo, "
-        "or print the web configurator's choices as JSON",
+        choices=COMMANDS,
+        help="what to do (default: apply); every command is described in USAGE.md#the-dots-command",
     )
     p.add_argument(
         "names",
         nargs="*",
         help="adopt: files or directories under $HOME; reinstall: apps, tools or packages",
     )
-    p.add_argument("--module", help="adopt: module name under home/ (default: guessed from the path)")
+    p.add_argument("--module", help="adopt: module name (default: guessed from the path)")
+    p.add_argument("--upstream", action="store_true", help="adopt: into the shared home/ (maintainers)")
+    p.add_argument("--print", action="store_true", help="edit: print the file's path instead of opening it")
     p.add_argument("--config", type=Path, help="config file (default: config.yaml)")
+    p.add_argument("--json", action="store_true", help="print one JSON document and nothing else")
+    p.add_argument("--private", action="store_true", help="init: create your own private GitHub copy (gh)")
+    p.add_argument(
+        "--name", default="dotfiles", help="init --private: the repository name (default: dotfiles)"
+    )
+    p.add_argument("-m", "--message", default="Update my dotfiles", help="save: the commit message")
+    p.add_argument(
+        "--push", action="store_true", help="save: push to your own repo (origin) after committing"
+    )
     p.add_argument("--only", type=_csv, default=[], metavar="TASK,..", help="run only these tasks")
     p.add_argument("--skip", type=_csv, default=[], metavar="TASK,..", help="skip these tasks")
     once = p.add_mutually_exclusive_group()
@@ -155,7 +173,12 @@ def _parse(argv: list[str] | None) -> argparse.Namespace:
         help="start from a preset in presets/ (or ~/.config/dotfiles/presets/, or a file); `none` clears it",
     )
     prof.add_argument("-y", "--yes", action="store_true", help="don't ask: use detected defaults")
-    return p.parse_args(argv)
+    if "_ARGCOMPLETE" in os.environ:  # a shell asking for completions (argcomplete); exits
+        import argcomplete
+
+        argcomplete.autocomplete(p)
+    # Options may come between the command and its arguments (`dots adopt --json PATH`), on every Python.
+    return p.parse_intermixed_args(argv)
 
 
 def _adopt(args: argparse.Namespace) -> int:
@@ -204,8 +227,33 @@ def _config_path(args: argparse.Namespace) -> Path:
     return (args.config or REPO / "config.yaml").resolve()
 
 
+MACHINE_FILES = ("profile.yaml", "config.local.yaml")
+
+
+_machine_dir = machine_dir
+
+
 def _overlay_path(config_path: Path) -> Path:
-    return config_path.with_name(f"{config_path.stem}.local.yaml")
+    return _machine_dir() / "config.local.yaml"
+
+
+def _migrate_machine_files(config_path: Path) -> list[str]:
+    """Move profile.yaml and config.local.yaml from beside the config (where they lived before
+    spec 0011) into the machine dir, once. A symlink stays a symlink to the same file."""
+    moved = []
+    machine = _machine_dir()
+    for name in MACHINE_FILES:
+        old, new = config_path.with_name(name), machine / name
+        if not (old.exists() or old.is_symlink()) or new.exists() or new.is_symlink():
+            continue
+        machine.mkdir(parents=True, exist_ok=True)
+        if old.is_symlink():
+            new.symlink_to(old.resolve())
+            old.unlink()
+        else:
+            old.replace(new)
+        moved.append(name)
+    return moved
 
 
 def _use_cloud_overlay(config_path: Path) -> None:
@@ -216,12 +264,14 @@ def _use_cloud_overlay(config_path: Path) -> None:
         return
     if overlay.exists() or overlay.is_symlink():
         raise ConfigError(f"{overlay} already exists; move its settings into cloud.yaml or delete it")
-    overlay.symlink_to(os.path.relpath(cloud, overlay.parent))
+    overlay.parent.mkdir(parents=True, exist_ok=True)
+    overlay.symlink_to(cloud.resolve())
 
 
 def _preset_folders() -> list[Path]:
-    """Shipped presets first; the user's own folder replaces a shipped one of the same name."""
-    return [REPO / "presets", Path.home() / ".config" / "dotfiles" / "presets"]
+    """Shipped presets first; the user's own (user/presets in their repo, then this machine's)
+    replace a shipped one of the same name."""
+    return [REPO / "presets", REPO / "user" / "presets", _machine_dir() / "presets"]
 
 
 def _tty(args: argparse.Namespace):
@@ -257,11 +307,16 @@ def _preset_ref(args: argparse.Namespace, path: Path) -> str:
 
 def _context(args: argparse.Namespace) -> Context:
     config_path = _config_path(args)
+    for name in _migrate_machine_files(config_path):
+        print(f"note: moved {name} to {_machine_dir()}/ (this machine's files now live outside the repo)")
     overlay = _overlay_path(config_path)
-    profile_path = config_path.with_name("profile.yaml")
+    profile_path = _machine_dir() / "profile.yaml"
     ref = _preset_ref(args, profile_path)
     preset = presets.find(ref, _preset_folders()) if ref else None
-    config = load(config_path, overlay, home_dir=REPO / "home", profile=profile_path, preset=preset)
+    user = REPO / "user" / "config.yaml"
+    config = load(
+        config_path, overlay, home_dir=REPO / "home", profile=profile_path, preset=preset, user=user
+    )
     facts = detect()
     config = _profile(args, config, facts, profile_path, preset, ref)
     config, rule_notes = apply_rules(config, facts.rule_facts())
@@ -283,6 +338,142 @@ def _context(args: argparse.Namespace) -> Context:
 
 
 LINK_OS = {"linuxmint": "mint", "ubuntu": "ubuntu", "debian": "debian", "fedora": "fedora"}
+
+
+NEEDS = {"which": 1, "edit": 1, "release": 1, "search": 1, "add": 1, "remove": 1, "scan": 0}
+
+
+def _file_command(args: argparse.Namespace) -> int:
+    """which, edit, adopt, release, scan, search, add, remove (spec 0011)."""
+    wanted = NEEDS.get(args.command)
+    if (wanted is not None and len(args.names) != wanted) or (args.command == "adopt" and not args.names):
+        _error(
+            f"usage: dots {args.command} "
+            + ("PATH..." if args.command == "adopt" else "NAME" if wanted else "")
+        )
+        return 2
+    try:
+        ctx = _context(args)
+        name = args.names[0] if args.names else ""
+        handlers = {
+            "which": lambda: files.which(ctx, name),
+            "edit": lambda: files.edit(ctx, name),
+            "adopt": lambda: files.adopt(ctx, args.names, module=args.module),
+            "release": lambda: files.release(ctx, name),
+            "scan": lambda: files.scan(ctx),
+            "search": lambda: software.search(ctx, name),
+            "add": lambda: software.add(ctx, name),
+            "remove": lambda: software.remove(ctx, name),
+        }
+        result = handlers[args.command]()
+    except (files.FilesError, software.SoftwareError, ConfigError) as exc:
+        _error(str(exc))
+        return 1
+    if args.json:
+        print(json.dumps(result, indent=2))
+        return 0
+    _print_file_result(args.command, result)
+    editor = os.environ.get("VISUAL") or os.environ.get("EDITOR")
+    if args.command == "edit" and not args.print and editor and sys.stdout.isatty():
+        return subprocess.call([*shlex.split(editor), str(REPO / result["source"])])
+    if args.command in ("adopt", "release", "add", "remove", "edit"):
+        print("next: `dots plan` to preview, `dots apply`, then `dots save`")
+    return 0
+
+
+def _print_file_result(command: str, result: dict) -> None:
+    if command == "which":
+        where = (
+            f"{result['source']} ({result['layer']}, module {result['module']})"
+            if result["module"]
+            else "not managed"
+        )
+        print(f"{result['path']}: {where}")
+    elif command == "edit":
+        print(("copied into your layer: " if result["copied"] else "") + result["source"])
+    elif command == "adopt":
+        print(f"adopted into user/modules/{result['module']}/: " + ", ".join(result["adopted"]))
+    elif command == "release":
+        print(f"released {result['released']} (a real file again)")
+    elif command == "scan":
+        for c in result["candidates"]:
+            print(f"  {c['path']}" + ("  (may hold secrets: check before adopting)" if c["risky"] else ""))
+        print(
+            f"{len(result['candidates'])} unmanaged; adopt with `dots adopt PATH`"
+            if result["candidates"]
+            else "Nothing to adopt."
+        )
+    elif command == "search":
+        for source in ("catalogue", "packages", "flatpak", "mise"):
+            items = result.get(source) or []
+            if items:
+                names = [i["name"] if isinstance(i, dict) else i for i in items]
+                print(f"{source}: {', '.join(names)}")
+    else:
+        print(f"{result['name']}: {result['how']}")
+
+
+def _repo_command(args: argparse.Namespace) -> int:
+    """init, update, check, save, doctor (spec 0011): the user's repo, not the machine."""
+    if args.command == "init" and args.private and not args.yes:
+        tty = onboard.terminal()
+        if tty is None:
+            _error("init --private creates a private GitHub repo and pushes to it; rerun with -y to confirm")
+            return 2
+        if not onboard.confirm(tty, f"Create a private GitHub repo `{args.name}` and push your dotfiles?"):
+            return 2
+    try:
+        upstream = load(_config_path(args)).upstream  # only the URL: no module checks needed
+        if args.command == "init":
+            result = repo.init(REPO, upstream=upstream, private=args.private, name=args.name)
+        elif args.command == "update":
+            result = repo.update(REPO)
+        elif args.command == "check":
+            result = repo.check(REPO)
+        elif args.command == "save":
+            result = repo.save(REPO, message=args.message, push=args.push)
+        else:
+            result = repo.doctor(REPO)
+    except (repo.RepoError, ConfigError) as exc:
+        _error(str(exc))
+        return 1
+    ok = result.get("ok", True) and all(c["ok"] for c in result.get("checks", []))
+    if args.json:
+        print(json.dumps(result, indent=2))
+    else:
+        _print_repo_result(args.command, result)
+    if args.command == "update" and result["merged"] and not args.json:
+        print("\nWhat the update changes on this machine:")
+        return main(["plan"])
+    return 0 if ok else 1
+
+
+def _print_repo_result(command: str, result: dict) -> None:
+    if command == "init":
+        for path in result["created"]:
+            print(f"  + {path}")
+        print(f"upstream: {result['upstream']}")
+        if result["private_copy"]:
+            print(f"your copy: {result['origin']}")
+        else:
+            print("Your changes aren't backed up yet: `dots init --private` makes your own private copy.")
+    elif command == "update":
+        merged = result["merged"]
+        print(f"Merged {merged} new commit(s) from {result['from']}." if merged else "Up to date.")
+    elif command == "check":
+        print("No secrets or personal data in user/." if result["ok"] else result["findings"])
+    elif command == "save":
+        print(
+            f"Saved {len(result['committed'])} file(s)."
+            if result["committed"]
+            else "Nothing to save in user/."
+        )
+        if result["outside_user"]:
+            print("Not saved (outside user/): " + ", ".join(result["outside_user"]) + ". Use `dots edit`.")
+    else:
+        for c in result["checks"]:
+            mark = "ok" if c["ok"] else "!!"
+            print(f"  {mark} {c['name']}" + (f": {c['fix']}" if c["fix"] else ""))
 
 
 def _hardware(args: argparse.Namespace) -> int:
@@ -404,16 +595,18 @@ class Runner:
         self.command = args.command
         self.rerun = set(args.rerun)
         self.applying = self.command in ("apply", "upgrade")
+        self._current: Change | None = None
         if self.command == "upgrade":
             self.rerun.add("upgrade")  # the one-time system full-upgrade task
-        self.color = sys.stdout.isatty() and "NO_COLOR" not in os.environ
+        self.out = Output(json_mode=getattr(args, "json", False))
+        self.color = self.out.color
 
     def run(self, tasks: list[Task]) -> int:
         ctx = self.ctx
         shells = ", ".join(
             f"{s} (default)" if s == ctx.config.shells.default else s for s in ctx.config.shells.install
         )
-        print(self._paint("1", f"dotfiles {self.command}") + f"  {ctx.facts.pretty} · {shells}")
+        self._say(self._paint("1", f"dotfiles {self.command}") + f"  {ctx.facts.pretty} · {shells}")
         if ctx.config.profile:
             p = ctx.config.profile
             extras = [*p.personas, *(name for name in ("gpu", "docker", "heavy") if getattr(p, name))]
@@ -421,7 +614,9 @@ class Runner:
                 extras.append("harden" if p.harden == "standard" else "harden:aggressive")
             if p.cinnamon and ctx.facts.distro_id == "linuxmint":
                 extras.append("cinnamon")
-            print(self._paint("2", f"  profile: {p.role}{''.join(f' +{e}' for e in extras)} (profile.yaml)"))
+            self._say(
+                self._paint("2", f"  profile: {p.role}{''.join(f' +{e}' for e in extras)} (profile.yaml)")
+            )
 
         changed = unchanged = 0
         for task in tasks:
@@ -434,23 +629,37 @@ class Runner:
             except BrokenPipeError:
                 raise  # nobody is reading the output: not a task failure
             except (CommandError, OSError) as exc:  # OSError covers network failures too
-                self._line("!", task.name, str(exc))
-                tail = getattr(exc, "output", "").strip().splitlines()[-25:]
-                print("\n".join(f"      {line}" for line in tail))
+                detail = f"{exc}\n{getattr(exc, 'output', '')}"
+                self.out.failed(task.name, self._current or Change("plan", lambda: None), detail)
                 ctx.state.save()
-                print(self._paint("31", "Failed.") + " Fix the error above and rerun; finished work is kept.")
+                self._finish_notes()
+                self.out.finish(applying=self.applying)
+                self._say(
+                    self._paint("31", "Failed.") + " Fix the error above and rerun; finished work is kept."
+                )
                 return 1
             changed += did_change
             unchanged += not did_change
 
         if self.applying:
             ctx.state.save()
-            print(f"Done: {changed} changed, {unchanged} unchanged.")
-        else:
-            print(f"Plan: {changed} to change, {unchanged} unchanged.")
-        for note in ctx.notes:
-            print(self._paint("33", "note: ") + note)
+        if self.command == "status":
+            print(f"Status: {changed} with pending changes, {unchanged} up to date.")
+            return 0
+        self._finish_notes()
+        self.out.finish(applying=self.applying)
         return 0
+
+    def _finish_notes(self) -> None:
+        notes = self.ctx.notes
+        self.out.skipped([n for n in notes if n.startswith("skipped ")])
+        for note in notes:
+            if not note.startswith("skipped "):
+                self.out.note(note)
+
+    def _say(self, text: str) -> None:
+        if not self.out.json:
+            print(text, flush=True)
 
     def _run_task(self, task: Task) -> bool:
         """Plan (and when applying, execute) one task. Returns True if it had changes."""
@@ -458,22 +667,24 @@ class Runner:
         print_id = fingerprint(task.fingerprint(ctx))
         record = ctx.state.once_record(task.name) if task.once else None
         if record and record["fingerprint"] == print_id and task.name not in self.rerun:
-            self._line("=", task.name, f"done {record['at'][:10]} (one-time; --rerun {task.name})")
+            if self.command == "status":
+                self._line("=", task.name, f"done {record['at'][:10]} (one-time; --rerun {task.name})")
             return False
 
         changes = task.plan(ctx)
         if self.command == "upgrade":
             changes = [*changes, *task.upgrade(ctx)]
-        if not changes:
-            self._line("=", task.name, "ok")
-        elif self.command == "status":
-            self._line("+", task.name, f"{len(changes)} pending")
-        else:
-            self._line("+", task.name, task.summary if self.command == "plan" else "")
+        if self.command == "status":
+            self._line("+" if changes else "=", task.name, f"{len(changes)} pending" if changes else "ok")
+        elif changes and not self.applying:
+            self.out.plan_task(task.name, changes)
+        elif changes:
             for change in changes:
-                print(f"      {change.summary}", flush=True)
-                if self.applying:
-                    change.apply()
+                self._current = change
+                self.out.start(task.name, change)
+                change.apply()
+                self.out.done(task.name, change)
+            self._current = None
 
         if self.applying:
             task.commit(ctx)

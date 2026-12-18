@@ -1,4 +1,23 @@
-# Tooling config only: dotkit runs straight from the repo via ./install.sh.
+# `dotsmith` (spec 0011): installed with `uv tool install --editable ~/.dotfiles` by the `dots` task,
+# so the command always runs this repo's code. ./install.sh still runs dotkit straight from here.
+[project]
+name = "dotsmith"
+version = "0.1.0"
+description = "One command for your machine: packages, apps, dotfiles and settings, from your own repo"
+requires-python = ">=3.11"
+dependencies = ["pyyaml>=6.0.5", "argcomplete>=3.9.1"]
+
+[project.scripts]
+dotsmith = "dotkit.cli:main"  # `dots` is a shell alias of it (aliases in config.yaml)
+
+[build-system]
+requires = ["uv_build>=0.13.17,<0.14"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "dotkit"
+module-root = ""
+
 [tool.ruff]
 target-version = "py311"
 line-length = 110

@@ -25,15 +25,23 @@ mkdir -p ~/.config/git && echo "old git config" >~/.config/git/config
 ln -s /nonexistent ~/.zshrc
 
 ./install.sh --config "$cfg" plan >/dev/null # bootstraps python; plan is read-only
-[[ ! -e ~/.config/dotfiles && -L ~/.zshrc ]] || fail "plan modified the system"
+# plan may save the onboarding answers (~/.config/dotfiles/profile.yaml), never change the system
+[[ ! -e ~/.config/dotfiles/aliases.sh && ! -e ~/.local/state/dotfiles && -L ~/.zshrc ]] || fail "plan modified the system"
 pass "plan is read-only"
 
 install
-expect '^Done: [1-9][0-9]* changed'
+expect '^Apply complete! .* \([1-9][0-9]* tasks?\)\.$'
 pass "first run applied changes"
+if ! [[ -x ~/.local/bin/dotsmith ]] || ! ~/.local/bin/dotsmith hardware >/dev/null; then fail "dotsmith doesn't run"; fi
+# doctor exits 1 while something needs fixing (here: no user layer yet); its report must still come out
+grep -q '"user layer"' <<<"$(~/.local/bin/dotsmith doctor --json || true)" || fail "dotsmith doctor"
+# The `dots` alias in a real interactive shell, and its completion files.
+bash -ic 'dots hardware' >/dev/null 2>&1 || fail "the dots alias doesn't run in bash"
+[[ -s ~/.config/dotfiles/completion.bash ]] || fail "no bash completion for dots"
+pass "dotsmith is installed with uv; dots works with completion"
 
 install
-expect '^Done: 0 changed'
+expect '^No changes\. This machine matches the configuration\.$'
 pass "second run is a no-op"
 
 [[ "$(getent passwd "$(id -un)" | cut -d: -f7)" == */fish ]] || fail "login shell is not fish"
@@ -94,14 +102,14 @@ pass "shared functions and extract work in every shell"
 # Change the config: only the affected tasks may change.
 sed -i 's/default: fish/default: zsh/; s/, zoxide: latest//; s/g: git, //' "$cfg"
 install
-expect '^Done: 3 changed'
+expect '^Apply complete! .* \(3 tasks\)\.$'
 expect 'set login shell to zsh'
 expect 'remove zoxide'
 [[ "$(getent passwd "$(id -un)" | cut -d: -f7)" == */zsh ]] || fail "login shell is not zsh"
 ! grep -q zoxide ~/.config/mise/config.toml || fail "zoxide still configured"
 ! grep -q 'alias g=' ~/.config/dotfiles/aliases.sh || fail "removed alias still rendered"
 install
-expect '^Done: 0 changed'
+expect '^No changes\. This machine matches the configuration\.$'
 pass "config change applied exactly, then idempotent"
 
 # Disabling a module prunes its links.
@@ -113,7 +121,7 @@ pass "disabled module pruned"
 # `prompt: builtin` swaps Starship for each shell's dependency-free prompt.
 echo "prompt: builtin" >>"$cfg"
 install
-expect '^Done: 1 changed'
+expect '^Apply complete! .* \(1 task\)\.$'
 bash -i -c '__dotfiles_prompt; [[ $PS1 == *❯* ]]' 2>/dev/null || fail "bash builtin prompt"
 zsh -i -c '[[ $PROMPT == *vcs_info* ]]' 2>/dev/null || fail "zsh builtin prompt"
 fish -i -c 'fish_prompt | string match -q "*❯*"' 2>/dev/null || fail "fish builtin prompt"
@@ -121,11 +129,13 @@ pass "builtin prompt in every shell"
 
 # Lifecycle of a new tool's config: adopt it, then a rerun finds nothing to do.
 mkdir -p ~/.config/htop && echo "hide_threads=1" >~/.config/htop/htoprc
+./install.sh --config "$cfg" adopt ~/.config/htop # into the user's layer, after the secret checks
+[[ -L ~/.config/htop/htoprc && -f user/modules/htop/.config/htop/htoprc ]] || fail "adopt did not move and link"
+./install.sh --config "$cfg" release ~/.config/htop/htoprc
+[[ ! -L ~/.config/htop/htoprc && "$(cat ~/.config/htop/htoprc)" == hide_threads=1 ]] || fail "release"
 ./install.sh --config "$cfg" adopt ~/.config/htop
-[[ -L ~/.config/htop/htoprc && -f home/htop/.config/htop/htoprc ]] || fail "adopt did not move and link"
-grep -q 'modules: \[git, nvim, starship, htop\]' "$cfg" || fail "adopt did not enable the module"
 install
-expect '^Done: 0 changed'
+expect '^No changes\. This machine matches the configuration\.$'
 pass "adopt brings a new config under management"
 
 # A preset (here from the user's own folder): chosen by flag, kept in profile.yaml, applied by the plan.
@@ -135,11 +145,11 @@ about: End-to-end preset
 profile: {role: server, personas: [other], docker: false, gpu: false, heavy: false}
 YAML
 ./install.sh --config "$cfg" plan --preset e2e-other -y | tee /tmp/out
-grep -q '^preset: e2e-other' /tmp/profile.yaml || fail "the preset was not saved in profile.yaml"
-! grep -qE '^  (role|personas):' /tmp/profile.yaml || fail "answers equal to the preset were saved too"
+grep -q '^preset: e2e-other' ~/.config/dotfiles/profile.yaml || fail "the preset was not saved in profile.yaml"
+! grep -qE '^  (role|personas):' ~/.config/dotfiles/profile.yaml || fail "answers equal to the preset were saved too"
 expect 'toilet|bb|cmatrix' # the preset's persona is now selected
 ./install.sh --config "$cfg" plan --preset none -y >/dev/null
-! grep -q '^preset:' /tmp/profile.yaml || fail "--preset none did not clear the preset"
+! grep -q '^preset:' ~/.config/dotfiles/profile.yaml || fail "--preset none did not clear the preset"
 ./install.sh --config "$cfg" plan --preset nope -y >/tmp/out 2>&1 || true
 expect "no preset 'nope'"
 pass "presets: chosen by flag, saved as a name, cleared again"

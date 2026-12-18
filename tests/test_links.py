@@ -95,3 +95,32 @@ def test_plan_does_not_touch_the_filesystem(make_ctx):
     before = sorted(os.walk(ctx.home))
     Links().plan(ctx)
     assert sorted(os.walk(ctx.home)) == before
+
+
+# The user layer (spec 0011): user/modules/<module>/ files override home/<module>/ file by file.
+def _modules_ctx(make_ctx, *modules):
+    from dotkit.config import Config, Shells
+
+    return make_ctx(Config(shells=Shells(default="bash", install=("bash",)), modules=modules))
+
+
+def test_a_user_override_wins_and_removing_it_falls_back(make_ctx):
+    from dotkit.tasks.links import desired_links
+
+    ctx = _modules_ctx(make_ctx, "git")
+    upstream = write(ctx.repo / "home/git/.config/git/config", "upstream\n")
+    mine = write(ctx.repo / "user/modules/git/.config/git/config", "mine\n")
+    write(ctx.repo / "home/git/.config/git/ignore", "x\n")
+    links = desired_links(ctx)
+    assert links[ctx.home / ".config/git/config"] == mine
+    assert links[ctx.home / ".config/git/ignore"] == ctx.repo / "home/git/.config/git/ignore"
+    mine.unlink()
+    assert desired_links(ctx)[ctx.home / ".config/git/config"] == upstream
+
+
+def test_a_module_that_exists_only_in_user_home_is_linked(make_ctx):
+    from dotkit.tasks.links import desired_links
+
+    ctx = _modules_ctx(make_ctx, "vim")
+    vimrc = write(ctx.repo / "user/modules/vim/.vimrc", "set number\n")
+    assert desired_links(ctx) == {ctx.home / ".vimrc": vimrc}

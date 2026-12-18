@@ -14,7 +14,8 @@ Debian-based systems (Debian 12+, Ubuntu 24.04+, Linux Mint 22+, WSL) and Fedora
    curl -fsSL https://dot.kamal.sh | bash
    ```
 
-3. Pick a preset (or customize) and answer the few questions left. The repo is cloned to `~/dotfiles`.
+3. Pick a preset (or customize) and answer the few questions left. The repo is cloned to `~/.dotfiles`,
+   and the `dots` command (`dotsmith`) is installed: [USAGE.md](USAGE.md#the-dots-command).
 
 Presets are shared starting points, such as `fullstack-developer` or `minimal-server`:
 `curl -fsSL https://dot.kamal.sh | bash -s -- --preset fullstack-developer`. Choose and tweak one
@@ -23,7 +24,7 @@ on [dot.kamal.sh](https://dot.kamal.sh); [USAGE.md](USAGE.md#presets) has the re
 To run it again later:
 
 ```bash
-~/dotfiles/install.sh
+dots apply        # or ~/.dotfiles/install.sh
 ```
 
 ## Windows

@@ -320,6 +320,8 @@ class Config:
     apps: dict[str, App] = field(default_factory=dict)
     personas: dict[str, Persona] = field(default_factory=dict)
     rules: dict[str, Rule] = field(default_factory=dict)  # built-in options (rules.BUILTIN_OPTIONS)
+    upstream: str = ""  # the shared repo a user's ~/.dotfiles merges updates from (`dots update`)
+    dots_command: bool = False  # install `dots` from this repo with uv (spec 0011)
     site: str = ""  # the configurator website, for links such as `./install.sh hardware`
     profile: Profile | None = None
     preset: str = ""  # name of the preset layered in (set by load(), never in a file)
@@ -337,9 +339,11 @@ def load(
     home_dir: Path | None = None,
     profile: Path | None = None,
     preset: Any = None,
+    user: Path | None = None,
 ) -> Config:
     """Read ``base``, deep-merge ``preset``, ``profile`` and then ``overlay``, and validate
-    the result. Later layers win: config.yaml < preset < profile.yaml < the overlay.
+    the result. Later layers win: config.yaml < preset < ``user`` (user/config.yaml) <
+    profile.yaml < the overlay.
 
     ``preset`` is a ``presets.Preset`` (its ``overlay`` and ``profile`` are merged in).
     ``home_dir`` is the repo's ``home/`` directory; when given, module names are
@@ -353,6 +357,9 @@ def load(
             layer["profile"] = dict(preset.profile)
         data = merge(data, layer)
         sources.append(f"preset {preset.name}")
+    if user is not None and user.exists():  # the user's own layer (spec 0011): user/config.yaml
+        data = merge(data, _read(user))
+        sources.append("user/config.yaml")
     for extra in (profile, overlay):
         if extra is not None and extra.exists():
             layer = _read(extra)
@@ -786,9 +793,11 @@ def _check_modules(where: str, modules: tuple[str, ...], home_dir: Path | None) 
     for module in modules:
         if module in SHELL_MODULES:
             raise ConfigError(f"{where}: {module!r} is enabled automatically by shells.install; remove it")
-        if home_dir is not None and not (home_dir / module).is_dir():
+        roots = [home_dir, home_dir.parent / "user" / "modules"] if home_dir is not None else []
+        if roots and not any((root / module).is_dir() for root in roots):
             available = sorted(
-                p.name for p in home_dir.iterdir() if p.is_dir() and p.name not in SHELL_MODULES
+                {p.name for root in roots if root.is_dir() for p in root.iterdir() if p.is_dir()}
+                - set(SHELL_MODULES)
             )
             raise ConfigError(f"{where}: no such module {module!r} (available: {', '.join(available)})")
 

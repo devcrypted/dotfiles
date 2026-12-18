@@ -16,6 +16,7 @@ tools: # the base tools are for interactive terminals; Claude uses none of them
   starship: null
   fzf: null
   zoxide: null
+  uv: null # the dots command isn't installed here (dots_command: false)
   eza: null
   bat: null
   lazygit: null
@@ -33,3 +34,4 @@ nvidia: {enabled: false}
 ssh: {generate_key: false}
 sudo_nopasswd: false
 pre_commit: false
+dots_command: false # a short-lived VM: ./install.sh is enough

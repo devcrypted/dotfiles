@@ -8,8 +8,9 @@
 # All real work lives in dotkit/ (Python); see README.md and USAGE.md.
 set -euo pipefail
 
-REPO_URL="${DOTFILES_REPO:-https://github.com/devcrypted/dotfiles.git}"
-CLONE_DIR="${DOTFILES_DIR:-$HOME/dotfiles}"
+REPO_URL="${DOTFILES_REPO:-https://github.com/devcrypted/dotsmith.git}"
+CLONE_DIR="${DOTFILES_DIR:-$HOME/.dotfiles}"
+OLD_CLONE_DIR="$HOME/dotfiles" # before spec 0011
 
 die() {
   printf 'error: %s\n' "$*" >&2
@@ -70,6 +71,10 @@ main() {
   if [[ -n "$here" && -f "$here/dotkit/__main__.py" ]]; then
     repo="$here"
   else
+    if [[ ! -e "$CLONE_DIR" && -d "$OLD_CLONE_DIR/.git" && -z "${DOTFILES_DIR:-}" ]]; then
+      echo "Moving $OLD_CLONE_DIR to $CLONE_DIR (links are repaired by this run)"
+      mv "$OLD_CLONE_DIR" "$CLONE_DIR"
+    fi
     [[ -d "$CLONE_DIR/.git" ]] || git clone "$REPO_URL" "$CLONE_DIR"
     repo="$CLONE_DIR"
   fi

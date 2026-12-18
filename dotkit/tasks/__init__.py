@@ -8,6 +8,7 @@ from .btrfs import Btrfs
 from .cinnamon import Cinnamon
 from .cuda import Cuda
 from .docker import Docker
+from .dots import Dots
 from .fonts import Fonts
 from .git import Git
 from .harden import Harden
@@ -36,8 +37,9 @@ TASKS: tuple[Task, ...] = (
     ShellEnv(),
     Shells(),
     Git(),
-    Hooks(),  # after git: commits need an identity
     Mise(),
+    Dots(),  # after mise: uv comes from `tools`
+    Hooks(),  # after git (commits need an identity) and mise (pre-commit comes from uv)
     Fonts(),
     Apps(),
     Snapshots(),  # after apps: configures the snapshot tool they installed

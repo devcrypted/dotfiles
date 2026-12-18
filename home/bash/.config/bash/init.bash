@@ -29,3 +29,7 @@ if [ "$DOTFILES_PROMPT" = builtin ]; then
   }
   PROMPT_COMMAND="__dotfiles_prompt${PROMPT_COMMAND:+;$PROMPT_COMMAND}"
 fi
+
+# Tab completion for dotsmith and its `dots` alias (written by ./install.sh).
+# shellcheck source=/dev/null
+if [[ -r ~/.config/dotfiles/completion.bash ]]; then . ~/.config/dotfiles/completion.bash; fi

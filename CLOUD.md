@@ -164,7 +164,7 @@ session to try a change.
 ```bash
 #!/bin/bash
 exec > >(tee -a ~/dotfiles-setup.log) 2>&1
-git clone --depth 1 https://github.com/devcrypted/dotfiles.git ~/dotfiles
+git clone --depth 1 https://github.com/devcrypted/dotsmith.git ~/dotfiles
 timeout 270 ~/dotfiles/install.sh cloud || echo "dotfiles: setup failed (log above)"
 exit 0
 ```

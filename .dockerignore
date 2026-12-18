@@ -8,3 +8,5 @@ profile.yaml
 **/__pycache__
 .pytest_cache
 .ruff_cache
+# Hooks point at the host's pre-commit; a test image installs its own, as CI does.
+.git/hooks

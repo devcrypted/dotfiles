@@ -19,6 +19,7 @@ They run again when their config section changes or with `--rerun <task>`.
 | `git` | always | Writes the name and email from this machine's `profile.yaml` to the machine-local `~/.gitconfig`. Shared settings are in `~/.config/git/config`. |
 | `hooks` | always | Installs this repo's [pre-commit](https://pre-commit.com) checks (see below) so every clone checks commits. `pre_commit: false` turns it off. |
 | `mise` | always | Installs [mise](https://mise.jdx.dev) and syncs global `tools` (runtimes and CLIs, matching your CPU architecture). Tools removed from config are uninstalled. |
+| `dots` | always | Installs the `dots` command from this repo with `uv tool install --editable`, so it always runs the repo's current code (uv comes from `tools`). Reinstalled when it was installed from another clone. `dots_command: false` turns it off. Commands: [USAGE.md](USAGE.md#the-dots-command). |
 | `fonts` | always | Installs each Nerd Font in `fonts` to `~/.local/share/fonts`. Skipped on WSL and on servers. |
 | `apps` | always | Installs the `apps` this machine's profile selects that come as a flatpak (Flathub, system-wide), a `.deb` or `.rpm` download or an install script. Their `apt`/`dnf`, `apt_repo`/`dnf_repo` and `mise` parts are installed by `packages`, `repos` and `mise`. An app with no source for this machine's family is skipped and listed in the run summary. One app failing is reported at the end and doesn't stop the run. |
 | `snapshots` | one-time | Sets up whichever snapshot tool `apps` installed: Timeshift on the Debian family, Snapper (+ Btrfs Assistant on desktops) on Fedora, whose default subvolume names Timeshift's btrfs mode can't use. `snapshots.keep` (default: 2 weekly, 1 monthly) becomes Timeshift's schedule and counts, or Snapper's timeline limits with its timeline and cleanup timers on. `snapshots.exclude` goes into Timeshift's exclude list, which only rsync mode (ext4) uses; on btrfs the `btrfs` task keeps those folders out. With no Timeshift config yet it writes one for the root device. Runs again when `snapshots` changes or a snapshot tool gets installed. |
@@ -36,7 +37,7 @@ They run again when their config section changes or with `--rerun <task>`.
 The first `./install.sh` (or `plan`) on a machine detects its hardware (RAM, CPUs,
 NVIDIA GPU, desktop session) and asks up to seven questions, then your git name and
 email (defaults: what git already uses on the machine). The answers go into
-`profile.yaml` (gitignored), so they're asked only once, and nothing personal is ever
+`~/.config/dotfiles/profile.yaml` (never in git), so they're asked only once, and nothing personal is ever
 in the public `config.yaml`:
 
 | Question | Default | Effect |

@@ -39,6 +39,7 @@
     .\windows\install.ps1 -Persona node,k8s    # a Node.js and Kubernetes dev machine
     .\windows\install.ps1 -ListPackages        # preview the apps; changes nothing
     .\windows\install.ps1 -ListHarden          # how harden.ps1 would be called; changes nothing
+    .\windows\install.ps1 -NoDotsAlias         # no `dots` command in the PowerShell profile
     irm https://dot.kamal.sh | iex             # short URL (web/worker.js)
 #>
 [CmdletBinding()]
@@ -63,12 +64,14 @@ param(
     [switch]$ListPackages,
     # Print the arguments harden.ps1 would get (as JSON), then exit. Changes nothing.
     [switch]$ListHarden,
-    [switch]$SkipConfigs
+    [switch]$SkipConfigs,
+    # Leave the `dots` command out of the PowerShell profile on this machine (spec 0011).
+    [switch]$NoDotsAlias
 )
 
 $ErrorActionPreference = 'Stop'
-$RepoUrl = 'https://github.com/devcrypted/dotfiles'
-$RawBase = 'https://raw.githubusercontent.com/devcrypted/dotfiles/main/windows'
+$RepoUrl = 'https://github.com/devcrypted/dotsmith'
+$RawBase = 'https://raw.githubusercontent.com/devcrypted/dotsmith/main/windows'
 $StateDir = Join-Path $env:ProgramData 'dotfiles'
 $ProfileFile = Join-Path $StateDir 'profile.json'
 $ConfigFile = Join-Path $StateDir 'config.json'
@@ -331,6 +334,12 @@ function Get-RepoRoot {
     git clone --quiet $RepoUrl $root
     if ($LASTEXITCODE -ne 0) { return $null }
     return $root
+}
+
+if ($NoDotsAlias) {
+    # The profile reads this; a user variable, so every new PowerShell window sees it.
+    [Environment]::SetEnvironmentVariable('DOTFILES_DOTS_ALIAS', '0', 'User')
+    Write-Host '  dots: left out of the PowerShell profile (DOTFILES_DOTS_ALIAS=0)' -ForegroundColor Green
 }
 
 if (-not $SkipConfigs -and -not $local.skipConfigs) {

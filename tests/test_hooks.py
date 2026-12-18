@@ -108,3 +108,18 @@ def test_pre_commit_comes_from_uv_not_pipx_and_after_mise(make_ctx, monkeypatch)
     assert calls == [["uv", "tool", "install", "pre-commit"]]
     names = [t.name for t in TASKS]
     assert names.index("hooks") > names.index("mise")  # uv comes from mise
+
+
+def test_a_hook_whose_pre_commit_is_gone_is_reinstalled(make_ctx, monkeypatch, tmp_path):
+    # e.g. hooks made by a pipx pre-commit that has since been removed: every commit would fail.
+    from dotkit.tasks import hooks
+
+    monkeypatch.setattr(hooks, "_uv", lambda: ["uv"])
+    ctx = make_ctx(Config())
+    write(ctx.home / ".local/bin/pre-commit")
+    python = tmp_path / "venv/bin/python"
+    for hook in HOOK_TYPES:
+        write(ctx.repo / ".git/hooks" / hook, f"#!/bin/sh\n# {MARKER}\nINSTALL_PYTHON={python}\n")
+    assert [c.summary.split(" (")[0] for c in Hooks().plan(ctx)] == ["install the repo's commit checks"]
+    write(python)  # the Python the hooks were made with exists again: nothing to do
+    assert Hooks().plan(ctx) == []

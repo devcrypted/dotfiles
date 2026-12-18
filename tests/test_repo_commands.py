@@ -166,3 +166,15 @@ def test_doctor_says_how_to_move_a_repo_outside_dot_dotfiles(repos, monkeypatch,
     report = {c["name"]: c for c in dotrepo.doctor(mine)["checks"]}
     assert report["location"]["ok"] is False
     assert f"mv {mine} ~/.dotfiles" in report["location"]["fix"]
+
+
+def test_the_checks_find_pre_commit_in_local_bin_without_it_on_path(tmp_path, monkeypatch):
+    # uv puts tools in ~/.local/bin, which a plain script's PATH may lack.
+    home = tmp_path / "home"
+    tool = home / ".local" / "bin" / "pre-commit"
+    tool.parent.mkdir(parents=True)
+    tool.write_text("#!/bin/sh\necho found-it\n")
+    tool.chmod(0o755)
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("PATH", "/usr/bin:/bin")
+    assert dotrepo._run_hooks(["pre-commit", "run"], tmp_path) == (0, "found-it")

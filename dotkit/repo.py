@@ -7,6 +7,7 @@ else. So merging upstream never conflicts with the user's own work, and `save` c
 
 from __future__ import annotations
 
+import os
 import subprocess
 from pathlib import Path
 from typing import Any
@@ -144,7 +145,10 @@ def update(repo: Path) -> dict[str, Any]:
 
 def _run_hooks(argv: list[str], cwd: Path) -> tuple[int, str]:
     try:
-        result = subprocess.run(argv, cwd=cwd, capture_output=True, text=True, check=False)
+        # uv installs pre-commit into ~/.local/bin, which a plain script's PATH may lack.
+        local_bin = str(Path.home() / ".local" / "bin")
+        env = {**os.environ, "PATH": os.pathsep.join([os.environ.get("PATH", ""), local_bin])}
+        result = subprocess.run(argv, cwd=cwd, capture_output=True, text=True, check=False, env=env)
     except FileNotFoundError:
         raise RepoError("pre-commit isn't installed; `./install.sh` sets it up (the hooks task)") from None
     return result.returncode, (result.stdout + result.stderr).strip()

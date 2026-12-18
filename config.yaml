@@ -395,6 +395,24 @@ nvidia:
   cuda: true # CUDA toolkit from NVIDIA's repo (on WSL too)
 upstream: https://github.com/devcrypted/dotsmith.git # what `dots update` merges from (a fork names its own)
 dots_command: true # the `dots` command, installed from this repo with uv (`dots --help`)
+# AI assistants that read Agent Skills (spec 0012): found when a command is on PATH or a folder
+# exists; the dotsmith skill (skills/) and your own (user/skills/) are linked into `skills`.
+# Most tools share ~/.agents/skills (the folder the open `skills` installer uses). Leave a tool
+# out on one machine with `skill: {skip: [cursor]}` in config.local.yaml.
+ai_tools:
+  claude-code: {about: Claude Code, commands: [claude], dirs: [~/.claude], skills: ~/.claude/skills}
+  antigravity: {about: Antigravity, commands: [antigravity], dirs: [~/.gemini/antigravity], skills: ~/.gemini/config/skills}
+  codex: {about: OpenAI Codex, commands: [codex], dirs: [~/.codex], skills: ~/.agents/skills}
+  cursor: {about: Cursor, commands: [cursor, cursor-agent], dirs: [~/.cursor], skills: ~/.agents/skills}
+  opencode: {about: OpenCode, commands: [opencode], dirs: [~/.config/opencode], skills: ~/.agents/skills}
+  github-copilot: {about: GitHub Copilot, commands: [copilot], dirs: [~/.copilot], skills: ~/.agents/skills}
+  gemini-cli: {about: Gemini CLI, commands: [gemini], dirs: [~/.gemini], skills: ~/.agents/skills}
+  windsurf: {about: Windsurf, commands: [windsurf], dirs: [~/.codeium/windsurf], skills: ~/.agents/skills}
+  cline: {about: Cline, commands: [cline], dirs: [~/.cline], skills: ~/.agents/skills}
+  kilo: {about: Kilo Code, commands: [kilocode], dirs: [~/.kilocode], skills: ~/.agents/skills}
+  roo: {about: Roo Code, dirs: [~/.roo], skills: ~/.agents/skills}
+  amp: {about: Amp, commands: [amp], dirs: [~/.config/amp], skills: ~/.agents/skills}
+
 site: https://dot.kamal.sh # the configurator website (web/); `./install.sh hardware` links to it
 
 # Compatibility rules for built-in options (spec 0010). Apps and personas take the same keys:

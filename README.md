@@ -21,6 +21,9 @@ Presets are shared starting points, such as `fullstack-developer` or `minimal-se
 `curl -fsSL https://dot.kamal.sh | bash -s -- --preset fullstack-developer`. Choose and tweak one
 on [dot.kamal.sh](https://dot.kamal.sh); [USAGE.md](USAGE.md#presets) has the rest.
 
+AI assistants on the machine get a skill that makes their changes through it too:
+[USAGE.md](USAGE.md#ai-assistants).
+
 To run it again later:
 
 ```bash

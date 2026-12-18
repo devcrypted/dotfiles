@@ -115,6 +115,19 @@ in `~/.config/dotfiles/` and never go to git.
 `setup`; everything else runs inside WSL (`wsl dots …`). `install.ps1 -NoDotsAlias` leaves it out.
 On Linux, `aliases: {dots: null}` does the same.
 
+## AI assistants
+
+Claude Code, Codex, Cursor, OpenCode, GitHub Copilot, Gemini CLI and other assistants that read
+[Agent Skills](https://agentskills.io) get the **dotsmith skill** (`skills/dotsmith/SKILL.md`): when
+you ask one to install something, change a setting ("show line numbers in vim") or fix a dotfile,
+it makes the change through `dotsmith` in `~/.dotfiles`, checks it for secrets, commits it, and
+asks before pushing. When a change fixes a real bug or adds something many users would want, it
+offers to open a GitHub issue upstream, only on your yes. The first run asks once whether to set
+it up; `dotsmith skill status|install|remove` manage it, `--no-ai-skill` turns it off, and
+`skill: {skip: [cursor]}` in config.local.yaml leaves one tool out. Your own skills go in
+`user/skills/<name>/SKILL.md` and are linked the same way. Which tools are known, and where their
+skills live: `ai_tools` in config.yaml.
+
 ## Making it yours
 
 Fork, edit `config.yaml` (every key is commented) and rerun. The full workflow for

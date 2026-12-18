@@ -279,3 +279,31 @@ def test_skip_apps_is_not_a_missing_answer_for_an_old_profile(tmp_path):
     path = tmp_path / "profile.yaml"
     path.write_text("profile:\n  role: server\n")
     assert "skip_apps" not in _unanswered(path, _profile_keys())
+
+
+def test_the_ai_skill_question_is_asked_once_when_an_ai_tool_exists(tmp_path, monkeypatch):
+    from dataclasses import replace as _replace
+
+    from dotkit.config import AiTool
+
+    monkeypatch.setenv("HOME", str(tmp_path))
+    tools = {"codex": AiTool(dirs=("~/.codex",), skills="~/.agents/skills")}
+    config = _replace(BASE, ai_tools=tools)
+    # No AI tool on the machine: nothing is asked (a "y" answer would be left unread).
+    quiet = onboard.onboard(
+        config, FACTS, given={}, tty=io.StringIO(""), hw=DESKTOP, only=frozenset({"ai_skill"})
+    )
+    assert quiet.ai_skill is True
+    (tmp_path / ".codex").mkdir()
+    no = onboard.onboard(
+        config, FACTS, given={}, tty=io.StringIO("n\n"), hw=DESKTOP, only=frozenset({"ai_skill"})
+    )
+    assert no.ai_skill is False
+    flag = onboard.onboard(config, FACTS, given={"ai_skill": False}, tty=None, hw=DESKTOP)
+    assert flag.ai_skill is False
+
+
+def test_ai_skill_has_a_flag():
+    from dotkit import cli
+
+    assert cli._parse(["plan", "--no-ai-skill"]).ai_skill is False

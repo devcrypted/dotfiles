@@ -54,6 +54,7 @@ run changes nothing.
 | `desktop/cinnamon/`, `scripts/mint/` | Mint desktop look and hardening. Never commit location or device IDs from dconf. `harden.sh` preview lines start with `~`; keep that. |
 | `windows/` | `install.ps1` (winget apps: `packages.json` is the base, `personas.json` the toolsets; WSL; `harden.ps1`). Persona names match `config.yaml`, plus Windows-only `devops` (tests enforce it). |
 | `web/` | Cloudflare Worker for the short install URL. `install.sh` must work piped (`curl \| bash`): everything stays inside `main()`. |
+| `skills/` | Agent Skills linked into the user's AI tools by the `skill` task (spec 0012): `dotsmith/SKILL.md`. Tools and their folders: `ai_tools` in config.yaml. |
 | `specs/` | One spec per feature (`specs/README.md` has the template). |
 | `.claude/skills/` | `spec` (spec-driven workflow), `add-app` (package source order and checks). |
 

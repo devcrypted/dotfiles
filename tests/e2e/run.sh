@@ -145,11 +145,11 @@ about: End-to-end preset
 profile: {role: server, personas: [other], docker: false, gpu: false, heavy: false}
 YAML
 ./install.sh --config "$cfg" plan --preset e2e-other -y | tee /tmp/out
-grep -q '^preset: e2e-other' /tmp/profile.yaml || fail "the preset was not saved in profile.yaml"
-! grep -qE '^  (role|personas):' /tmp/profile.yaml || fail "answers equal to the preset were saved too"
+grep -q '^preset: e2e-other' ~/.config/dotfiles/profile.yaml || fail "the preset was not saved in profile.yaml"
+! grep -qE '^  (role|personas):' ~/.config/dotfiles/profile.yaml || fail "answers equal to the preset were saved too"
 expect 'toilet|bb|cmatrix' # the preset's persona is now selected
 ./install.sh --config "$cfg" plan --preset none -y >/dev/null
-! grep -q '^preset:' /tmp/profile.yaml || fail "--preset none did not clear the preset"
+! grep -q '^preset:' ~/.config/dotfiles/profile.yaml || fail "--preset none did not clear the preset"
 ./install.sh --config "$cfg" plan --preset nope -y >/tmp/out 2>&1 || true
 expect "no preset 'nope'"
 pass "presets: chosen by flag, saved as a name, cleared again"

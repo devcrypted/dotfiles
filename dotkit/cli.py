@@ -111,12 +111,7 @@ def _parse(argv: list[str] | None) -> argparse.Namespace:
         nargs="?",
         default="apply",
         choices=COMMANDS,
-        help="apply changes (default), show planned changes, summarise each task, "
-        "apply and also upgrade everything installed (apt or dnf, mise tools, flatpaks, .debs and .rpms), "
-        "reinstall the named apps, tools or packages, "
-        "answer the machine profile questions again, set up a Claude Code cloud environment "
-        "(applies cloud.yaml), adopt existing config files into the repo, "
-        "or print the web configurator's choices as JSON",
+        help="what to do (default: apply); every command is described in USAGE.md#the-dots-command",
     )
     p.add_argument(
         "names",

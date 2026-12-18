@@ -15,7 +15,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import TextIO
 
-from . import system
+from . import skills, system
 from .config import Config, ConfigError, Profile, User
 from .presets import Preset
 from .system import Facts
@@ -34,6 +34,7 @@ COMMENTS = {
     "cinnamon": "apply the saved Cinnamon desktop look in desktop/cinnamon/",
     "personas": "toolsets from `personas` in config.yaml",
     "skip_apps": "apps from config.yaml this machine doesn't want",
+    "ai_skill": "link the dotsmith skill into the AI assistants found (Claude Code, Codex, ...)",
 }
 MINT = "linuxmint"
 
@@ -219,6 +220,17 @@ def onboard(
                 "gestures from desktop/cinnamon/)? It replaces this desktop's current look.",
                 cinnamon,
             )
+    tools = skills.found(config, Path.home())
+    if "ai_skill" in given:
+        ai_skill = given["ai_skill"]
+    else:
+        ai_skill = default("ai_skill", True)
+        if tools and (ask := asking("ai_skill")):
+            ai_skill = ask.yes(
+                f"Give your AI assistants ({', '.join(tools)}) the dotsmith skill, so they make "
+                "changes through ~/.dotfiles?",
+                ai_skill,
+            )
     if asker:
         print()
 
@@ -239,6 +251,7 @@ def onboard(
         cinnamon=bool(cinnamon),
         personas=tuple(personas),
         skip_apps=skip_apps,
+        ai_skill=bool(ai_skill),
     )
 
 

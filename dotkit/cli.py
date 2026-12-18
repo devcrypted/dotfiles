@@ -15,7 +15,7 @@ from pathlib import Path
 
 import yaml
 
-from . import catalog, completion, files, onboard, presets, reinstall, repo, rules, software, system
+from . import catalog, completion, files, onboard, presets, reinstall, repo, rules, skills, software, system
 from .adopt import AdoptError, adopt
 from .config import Config, ConfigError, Profile, apply_rules, gaps, load, resolve
 from .hardware import link_query
@@ -30,7 +30,7 @@ REPO = Path(__file__).resolve().parent.parent
 COMMANDS = (
     *("apply", "plan", "status", "upgrade", "reinstall", "setup", "cloud", "adopt", "catalog", "hardware"),
     *("init", "update", "check", "save", "doctor"),
-    *("which", "edit", "release", "scan", "search", "add", "remove", "completion"),
+    *("which", "edit", "release", "scan", "search", "add", "remove", "completion", "skill"),
 )
 FILE_COMMANDS = ("adopt", "which", "edit", "release", "scan", "search", "add", "remove")
 REPO_COMMANDS = ("init", "update", "check", "save", "doctor")
@@ -48,6 +48,8 @@ def main(argv: list[str] | None = None) -> int:
         return _adopt(args)  # maintainers: into home/ and config.yaml
     if args.command in FILE_COMMANDS:
         return _file_command(args)
+    if args.command == "skill":
+        return _skill_command(args)
     if args.command == "completion":
         try:
             print(completion.script(args.names[0] if args.names else ""), end="")
@@ -150,6 +152,12 @@ def _parse(argv: list[str] | None) -> argparse.Namespace:
     )
     for name, what in (("gpu", "NVIDIA driver + CUDA"), ("docker", "Docker Engine"), ("heavy", "heavy apps")):
         prof.add_argument(f"--{name}", action=argparse.BooleanOptionalAction, help=what)
+    prof.add_argument(
+        "--ai-skill",
+        dest="ai_skill",
+        action=argparse.BooleanOptionalAction,
+        help="the dotsmith skill for the AI assistants found (spec 0012)",
+    )
     prof.add_argument(
         "--skip-apps",
         dest="skip_apps",
@@ -411,6 +419,37 @@ def _print_file_result(command: str, result: dict) -> None:
                 print(f"{source}: {', '.join(names)}")
     else:
         print(f"{result['name']}: {result['how']}")
+
+
+def _skill_command(args: argparse.Namespace) -> int:
+    """dotsmith skill [status|install|remove] (spec 0012)."""
+    action = args.names[0] if args.names else "status"
+    if action not in ("status", "install", "remove") or len(args.names) > 1:
+        _error("usage: dotsmith skill [status|install|remove]")
+        return 2
+    try:
+        ctx = _context(args)
+    except ConfigError as exc:
+        _error(str(exc))
+        return 1
+    result = {"status": skills.status, "install": skills.install, "remove": skills.remove}[action](ctx)
+    if args.json:
+        print(json.dumps(result, indent=2))
+    elif action == "remove":
+        print(f"removed {len(result['removed'])} skill link(s)")
+    else:
+        print(
+            f"AI tools found: {', '.join(result['tools']) or 'none'}; skills: {', '.join(result['skills'])}"
+        )
+        if result["missing"] or result["stale"]:
+            print(
+                "not linked yet: `dotsmith skill install`"
+                if result["missing"]
+                else "stale links: `dotsmith skill install`"
+            )
+    for note in ctx.notes:
+        print(f"note: {note}")
+    return 0
 
 
 def _repo_command(args: argparse.Namespace) -> int:

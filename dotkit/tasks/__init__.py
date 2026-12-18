@@ -21,6 +21,7 @@ from .repos import Repos
 from .seeds import Seeds
 from .shellenv import ShellEnv
 from .shells import Shells
+from .skill import Skill
 from .snapshots import Snapshots
 from .ssh import Ssh
 from .sudo import Sudo
@@ -40,6 +41,7 @@ TASKS: tuple[Task, ...] = (
     Mise(),
     Dots(),  # after mise: uv comes from `tools`
     Hooks(),  # after git (commits need an identity) and mise (pre-commit comes from uv)
+    Skill(),  # after dots: the skill tells AI assistants to use dotsmith
     Fonts(),
     Apps(),
     Snapshots(),  # after apps: configures the snapshot tool they installed

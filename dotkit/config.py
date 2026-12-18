@@ -124,6 +124,7 @@ class Profile:
     cinnamon: bool = False  # apply desktop/cinnamon/; only asked on a Mint Cinnamon desktop
     personas: tuple[str, ...] = ()  # names from `personas`: what this machine is used for
     skip_apps: tuple[str, ...] = ()  # names from `apps` this machine doesn't want (not asked)
+    ai_skill: bool = True  # link the dotsmith skill into the AI tools found (spec 0012)
 
 
 @dataclass(frozen=True)
@@ -290,6 +291,21 @@ class Btrfs:
 
 
 @dataclass(frozen=True)
+class AiTool:
+    """An AI assistant that reads Agent Skills (spec 0012): how to spot it, where its skills go."""
+
+    about: str = ""
+    commands: tuple[str, ...] = ()  # found when one is on PATH...
+    dirs: tuple[str, ...] = ()  # ...or one of these exists (~ is $HOME)
+    skills: str = ""  # the folder it reads skills from
+
+
+@dataclass(frozen=True)
+class SkillSettings:
+    skip: tuple[str, ...] = ()  # tools from `ai_tools` that get no skill on this machine
+
+
+@dataclass(frozen=True)
 class Config:
     user: User = field(default_factory=User)
     shells: Shells = field(default_factory=Shells)
@@ -322,6 +338,8 @@ class Config:
     rules: dict[str, Rule] = field(default_factory=dict)  # built-in options (rules.BUILTIN_OPTIONS)
     upstream: str = ""  # the shared repo a user's ~/.dotfiles merges updates from (`dots update`)
     dots_command: bool = False  # install `dots` from this repo with uv (spec 0011)
+    ai_tools: dict[str, AiTool] = field(default_factory=dict)  # spec 0012
+    skill: SkillSettings = field(default_factory=SkillSettings)
     site: str = ""  # the configurator website, for links such as `./install.sh hardware`
     profile: Profile | None = None
     preset: str = ""  # name of the preset layered in (set by load(), never in a file)

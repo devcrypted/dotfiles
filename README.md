@@ -1,3 +1,8 @@
+> [!IMPORTANT]
+> This project is now **[dotsmith](https://github.com/devcrypted/dotsmith)**, and all new work happens there.
+> Already using this repo? Run `curl -fsSL https://dot.kamal.sh | bash`: it keeps this clone as a backup and
+> sets up the new one.
+
 # dotfiles
 
 Sets up a fresh machine in one command. Safe to run again: it only changes what differs.
